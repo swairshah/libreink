@@ -1,0 +1,14 @@
+[package]
+name = "libreink-display"
+description = "Display backends for reMarkable 2 apps: AppLoad/qtfb windowed and native rm2fb takeover, with per-update waveform control"
+keywords = ["remarkable", "eink", "framebuffer", "waveform", "embedded"]
+categories = ["embedded", "graphics"]
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+libc = "0.2"
+libreink-core = { path = "../libreink-core", version = "0.1.0" }

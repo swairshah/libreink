@@ -14,3 +14,19 @@ version = "0.1.0"
 dependencies = [
  "libc",
 ]
+
+[[package]]
+name = "libreink-display"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "libreink-core",
+]
+
+[[package]]
+name = "libreink-input"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "libreink-core",
+]
