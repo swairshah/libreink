@@ -30,6 +30,11 @@ impl Framebuffer {
         unsafe { std::slice::from_raw_parts_mut(self.ptr, self.len) }
     }
 
+    /// The active vertical clip band (y0, y1), as set via draw.rs.
+    pub fn clip(&self) -> (i32, i32) {
+        (self.clip_y0, self.clip_y1)
+    }
+
     /// Snapshot a screen-band's raw pixels (save-under for the sleep page).
     pub fn copy_band(&mut self, y0: i32, y1: i32) -> Vec<u16> {
         let (a, b) = (y0.clamp(0, SCREEN_H) as usize, y1.clamp(0, SCREEN_H) as usize);
