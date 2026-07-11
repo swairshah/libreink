@@ -1,0 +1,13 @@
+[package]
+name = "libreink-core"
+description = "Framebuffer, drawing primitives, and PNG codec for reMarkable e-ink apps"
+keywords = ["remarkable", "eink", "framebuffer", "embedded"]
+categories = ["embedded", "graphics"]
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+libc = "0.2"
