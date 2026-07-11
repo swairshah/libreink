@@ -8,7 +8,9 @@
 //! input, ink models, and the SVG renderer live in the sibling libreink-*
 //! crates.
 
+pub mod app;
 pub mod draw;
+pub mod event;
 pub mod fb;
 pub mod font;
 pub mod png;
