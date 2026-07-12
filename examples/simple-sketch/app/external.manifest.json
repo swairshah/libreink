@@ -1,0 +1,10 @@
+{
+  "name": "Libreink Sketch",
+  "application": "/home/root/xovi/exthome/appload/libreink-simple-sketch/appload-launch.sh",
+  "workingDirectory": "/home/root/xovi/exthome/appload/libreink-simple-sketch",
+  "environment": {
+    "HOME": "/home/root"
+  },
+  "qtfb": false,
+  "aspectRatio": "original"
+}

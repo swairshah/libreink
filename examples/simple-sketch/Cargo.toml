@@ -7,5 +7,6 @@ publish = false
 
 [dependencies]
 libc = "0.2"
+libreink-app = { path = "../../crates/libreink-app" }
 libreink-core = { path = "../../crates/libreink-core" }
 libreink-display = { path = "../../crates/libreink-display" }
