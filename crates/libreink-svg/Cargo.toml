@@ -1,0 +1,15 @@
+[package]
+name = "libreink-svg"
+description = "Turn an AI agent's SVG into e-ink pen strokes: shapes, paths, fills as hatching, text as Hershey plotter strokes or typeset Garamond runs"
+keywords = ["remarkable", "svg", "eink", "plotter", "agent"]
+categories = ["embedded", "graphics", "parsing"]
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+libreink-core = { path = "../libreink-core", version = "0.1.0" }
+libreink-hershey = { path = "../libreink-hershey", version = "0.1.0" }
+libreink-text = { path = "../libreink-text", version = "0.1.0" }
