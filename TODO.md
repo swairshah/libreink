@@ -36,6 +36,10 @@
 
 ## Nice to have
 
+- Migrate the three source apps onto the new harness pieces
+  (`shutdown_flag`, `InkFlush`, `InputHub`) — they still hand-roll all
+  three; the hub was designed to compose with their extra fds.
+
 - `kb.rs` (on-screen keyboard input) into libreink-input.
 - Caller-suppliable fonts in libreink-text (the three embedded OFL faces
   become defaults, not the only option).
