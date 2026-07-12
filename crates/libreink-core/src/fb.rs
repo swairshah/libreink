@@ -1,7 +1,7 @@
 //! The shared framebuffer: 1404x1872 RGB565, whichever backend it maps to.
 //!
 //! Both display backends hand us a shared-memory region in the same pixel
-//! format — qtfb's /qtfb_<key> shm (windowed) and the rm2fb server's
+//! format — qtfb's `/qtfb_<key>` shm (windowed) and the rm2fb server's
 //! /swtfb.01 shm (takeover) — so one Framebuffer type plus the draw.rs
 //! primitives serve both. Pushing pixels to the panel is the backend's job
 //! (display.rs); this type only owns the mapping and the clip band.

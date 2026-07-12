@@ -1,0 +1,4 @@
+# The device target links with rust-lld (ships with rustup — no cross
+# toolchain needed). Host stays the default so `cargo test` runs natively.
+[target.armv7-unknown-linux-musleabihf]
+linker = "rust-lld"
