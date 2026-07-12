@@ -127,6 +127,7 @@ version = "0.1.0"
 dependencies = [
  "libreink-core",
  "libreink-hershey",
+ "libreink-page",
  "libreink-text",
 ]
 

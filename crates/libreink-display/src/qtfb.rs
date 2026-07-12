@@ -393,3 +393,47 @@ pub fn connect() -> io::Result<(Framebuffer, Socket)> {
     let fb = Framebuffer::from_raw(ptr as *mut u16, init.shm_size / 2);
     Ok((fb, sock))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bytes_of<T>(v: &T) -> &[u8] {
+        unsafe { std::slice::from_raw_parts(v as *const T as *const u8, size_of::<T>()) }
+    }
+
+    /// ClientMessage is what we WRITE to AppLoad's socket; its layout must
+    /// match the C++ client's common.h byte-for-byte. The union holds only
+    /// 4-byte-aligned members, so this layout is identical on the 64-bit
+    /// host and the 32-bit device (the device-only compile-time asserts
+    /// above cover the usize-bearing server structs).
+    #[test]
+    fn update_message_layout() {
+        let m = ClientMessage {
+            msg_type: MESSAGE_UPDATE,
+            contents: ClientContents {
+                update: UpdateContents { update_type: UPDATE_PARTIAL, x: 10, y: 20, w: 300, h: 400 },
+            },
+        };
+        let b = bytes_of(&m);
+        assert_eq!(size_of::<ClientMessage>(), 24);
+        assert_eq!(b[0], MESSAGE_UPDATE, "msg_type leads");
+        let word = |i: usize| i32::from_le_bytes(b[i..i + 4].try_into().unwrap());
+        assert_eq!(word(4), UPDATE_PARTIAL, "union starts at offset 4");
+        assert_eq!([word(8), word(12), word(16), word(20)], [10, 20, 300, 400], "x y w h");
+    }
+
+    #[test]
+    fn init_message_layout() {
+        let m = ClientMessage {
+            msg_type: MESSAGE_INITIALIZE,
+            contents: ClientContents {
+                init: InitContents { framebuffer_key: 12345, framebuffer_type: FBFMT_RM2FB },
+            },
+        };
+        let b = bytes_of(&m);
+        assert_eq!(b[0], MESSAGE_INITIALIZE);
+        assert_eq!(i32::from_le_bytes(b[4..8].try_into().unwrap()), 12345);
+        assert_eq!(b[8], FBFMT_RM2FB, "pixel format follows the key");
+    }
+}

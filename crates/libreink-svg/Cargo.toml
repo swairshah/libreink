@@ -13,3 +13,6 @@ authors.workspace = true
 libreink-core = { path = "../libreink-core", version = "0.1.0" }
 libreink-hershey = { path = "../libreink-hershey", version = "0.1.0" }
 libreink-text = { path = "../libreink-text", version = "0.1.0" }
+
+[dev-dependencies]
+libreink-page = { path = "../libreink-page" }

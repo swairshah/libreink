@@ -181,17 +181,7 @@ impl Rm2fbClient {
 
     /// Raw UpdateParams write + 1-byte ack read.
     fn send_params(&self, x1: i32, y1: i32, x2: i32, y2: i32, waveform: i32, flags: i32, temp: f32) -> io::Result<()> {
-        let mut msg = [0u8; 32];
-        // struct UpdateParams { int y1, x1, y2, x2, flags, waveform;
-        //                       float temperatureOverride; int extraMode; }
-        msg[0..4].copy_from_slice(&y1.to_le_bytes());
-        msg[4..8].copy_from_slice(&x1.to_le_bytes());
-        msg[8..12].copy_from_slice(&y2.to_le_bytes());
-        msg[12..16].copy_from_slice(&x2.to_le_bytes());
-        msg[16..20].copy_from_slice(&flags.to_le_bytes());
-        msg[20..24].copy_from_slice(&(waveform | IOCTL_WAVEFORM_FLAG).to_le_bytes());
-        msg[24..28].copy_from_slice(&temp.to_le_bytes());
-        msg[28..32].copy_from_slice(&0i32.to_le_bytes());
+        let msg = encode_update(x1, y1, x2, y2, waveform, flags, temp);
         write_all(self.sock, &msg)?;
 
         let mut ack = [0u8; 1];
@@ -228,4 +218,52 @@ fn write_all(fd: RawFd, buf: &[u8]) -> io::Result<()> {
         off += n as usize;
     }
     Ok(())
+}
+
+/// The 32-byte UpdateParams wire image, as a pure function so the byte
+/// layout is unit-testable: y1 BEFORE x1 (the server's quirk), inclusive
+/// coords, the waveform OR'd with the ioctl flag, little-endian.
+fn encode_update(x1: i32, y1: i32, x2: i32, y2: i32, waveform: i32, flags: i32, temp: f32) -> [u8; 32] {
+    let mut msg = [0u8; 32];
+    // struct UpdateParams { int y1, x1, y2, x2, flags, waveform;
+    //                       float temperatureOverride; int extraMode; }
+    msg[0..4].copy_from_slice(&y1.to_le_bytes());
+    msg[4..8].copy_from_slice(&x1.to_le_bytes());
+    msg[8..12].copy_from_slice(&y2.to_le_bytes());
+    msg[12..16].copy_from_slice(&x2.to_le_bytes());
+    msg[16..20].copy_from_slice(&flags.to_le_bytes());
+    msg[20..24].copy_from_slice(&(waveform | IOCTL_WAVEFORM_FLAG).to_le_bytes());
+    msg[24..28].copy_from_slice(&temp.to_le_bytes());
+    msg[28..32].copy_from_slice(&0i32.to_le_bytes());
+    msg
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The wire format is a C struct on the server side — a silent field
+    /// reorder here bricks updates with no compile error. Pin the bytes.
+    #[test]
+    fn update_params_layout() {
+        // DU ink update for rect x1=10, y1=20, x2=109, y2=219, priority flag
+        let msg = encode_update(10, 20, 109, 219, WAVEFORM_DU, FLAG_PRIORITY, TEMP_DEFAULT);
+        let word = |i: usize| i32::from_le_bytes(msg[i * 4..i * 4 + 4].try_into().unwrap());
+        assert_eq!(word(0), 20, "y1 comes FIRST");
+        assert_eq!(word(1), 10, "x1 second");
+        assert_eq!(word(2), 219, "y2");
+        assert_eq!(word(3), 109, "x2");
+        assert_eq!(word(4), FLAG_PRIORITY, "flags");
+        assert_eq!(word(5), WAVEFORM_DU | IOCTL_WAVEFORM_FLAG, "waveform | ioctl flag");
+        assert_eq!(f32::from_le_bytes(msg[24..28].try_into().unwrap()), 0.0, "temp default");
+        assert_eq!(word(7), 0, "extraMode always 0");
+    }
+
+    /// The page-turn waveform pins a room-temperature LUT (the washed-out
+    /// grays fix); everything else must leave temp at the 0.0 sentinel.
+    #[test]
+    fn gc16_partial_pins_room_temp() {
+        let msg = encode_update(0, 0, 100, 100, WAVEFORM_GC16, 0, ROOM_TEMP_C);
+        assert_eq!(f32::from_le_bytes(msg[24..28].try_into().unwrap()), 25.0);
+    }
 }
