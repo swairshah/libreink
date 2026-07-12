@@ -11,6 +11,7 @@
 //! Constructors take a `libreink_core::app::AppId` for per-app env knobs
 //! (`{PREFIX}_TOUCH_FLIP`) and log-line prefixes.
 
+pub mod palm;
 pub mod pen;
 pub mod power;
 pub mod touch;
