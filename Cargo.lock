@@ -54,6 +54,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "68ab91017fe16c622486840e4c83c9a37afeff978bd239b5293d61ece587de66"
 
 [[package]]
+name = "libreink-app"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "libreink-core",
+ "libreink-display",
+ "libreink-input",
+]
+
+[[package]]
 name = "libreink-core"
 version = "0.1.0"
 dependencies = [
@@ -90,6 +100,16 @@ dependencies = [
  "libreink-core",
  "libreink-text",
  "serde_json",
+]
+
+[[package]]
+name = "libreink-simple-sketch"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "libreink-app",
+ "libreink-core",
+ "libreink-display",
 ]
 
 [[package]]

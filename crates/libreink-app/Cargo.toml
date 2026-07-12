@@ -1,0 +1,16 @@
+[package]
+name = "libreink-app"
+description = "The session layer for libreink apps: one input hub for both runtime modes — raw pen/touch in takeover, qtfb events windowed — palm-filtered, with the quit gesture built in"
+keywords = ["remarkable", "eink", "input", "embedded"]
+categories = ["embedded"]
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+libc = "0.2"
+libreink-core = { path = "../libreink-core", version = "0.1.0" }
+libreink-display = { path = "../libreink-display", version = "0.1.0" }
+libreink-input = { path = "../libreink-input", version = "0.1.0" }
