@@ -22,6 +22,7 @@ latency claims are measured on glass, not guessed.
 | `libreink-page` | vector ink page model: user strokes + AI patches, darkest-wins re-render from vectors, undo/move, JSON persistence |
 | `libreink-svg` | agent SVG → pen strokes in page coordinates: shapes, paths, hatched fills, plotter or typeset text, any viewBox remapped onto the page |
 | `libreink-app` | the session layer: one input hub for both runtime modes — pen, touch, palm guard, quit gesture — composable into your own poll loop |
+| `libreink-pi` | drive a headless [pi](https://github.com/badlogic/pi-mono) agent: spawn/JSONL protocol + the unix tool socket its extensions call back on ([design notes](crates/libreink-pi/README.md)) |
 
 Dependency shape: everything sits on `core`; `svg` pulls `hershey` + `text`
 + the vocabulary types; `display`/`input`/`page` are independent of each

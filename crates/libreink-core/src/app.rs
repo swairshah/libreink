@@ -16,7 +16,13 @@ pub struct AppId {
 impl AppId {
     /// Read `{env_prefix}_{key}` from the environment.
     pub fn env(&self, key: &str) -> Option<String> {
-        std::env::var(format!("{}_{}", self.env_prefix, key)).ok()
+        std::env::var(self.env_name(key)).ok()
+    }
+
+    /// The full name of a per-app env var: `{env_prefix}_{key}` — for the
+    /// places that SET one (e.g. handing a socket path to a child process).
+    pub fn env_name(&self, key: &str) -> String {
+        format!("{}_{}", self.env_prefix, key)
     }
 }
 

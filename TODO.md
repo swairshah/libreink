@@ -2,12 +2,12 @@
 
 ## Crates
 
-- **libreink-pi** — the last extraction: transport for driving a headless
-  [pi](https://github.com/badlogic/pi-mono) agent from an app. Spawn
-  `pi --mode rpc`, speak its JSONL protocol (drain/translate to events,
-  image messages, dialog dismissal), plus the nonblocking unix tool socket
-  an extension calls back on. Prompts, tool semantics, session dirs and
-  extension paths stay in the apps — transport only.
+- **libreink-pi context management** — long sessions accumulate page-image
+  snapshots (tens of MB); compact or drop stale images so old sessions
+  stop taxing every turn. The biggest lever on perceived agent
+  responsiveness (see the crate README's "Known frontier").
+- **pi extension helper (TypeScript)** — the three apps' canvas.ts files
+  are near-copies; extract the socket-call + tool-registration boilerplate.
 
 ## Testing
 
