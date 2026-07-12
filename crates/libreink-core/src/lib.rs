@@ -11,6 +11,7 @@
 pub mod app;
 pub mod draw;
 pub mod event;
+pub mod geom;
 pub mod fb;
 pub mod font;
 pub mod png;
