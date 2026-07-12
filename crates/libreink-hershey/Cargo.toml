@@ -1,0 +1,13 @@
+[package]
+name = "libreink-hershey"
+description = "Hershey single-stroke plotter fonts (sans, script, serif, Greek, math) as polylines — pen-style text for e-ink"
+keywords = ["remarkable", "hershey", "font", "plotter", "eink"]
+categories = ["embedded", "graphics"]
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+libreink-core = { path = "../libreink-core", version = "0.1.0" }

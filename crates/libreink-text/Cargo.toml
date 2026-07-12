@@ -1,0 +1,14 @@
+[package]
+name = "libreink-text"
+description = "Antialiased TrueType typesetting for reMarkable e-ink apps (fontdue): embedded EB Garamond + Google Sans Code, glyph cache, grey-level blending"
+keywords = ["remarkable", "eink", "truetype", "text", "fontdue"]
+categories = ["embedded", "graphics", "text-processing"]
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+fontdue = "0.9"
+libreink-core = { path = "../libreink-core", version = "0.1.0" }
