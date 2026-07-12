@@ -16,13 +16,13 @@ print rendering).
 
 | Crate | Status | What it is |
 |---|---|---|
-| `libreink-core` | extracted | RGB565 framebuffer model, drawing primitives, 5x7 chrome font, dependency-free PNG encode/decode |
-| `libreink-display` | planned | qtfb (windowed) + rm2fb (takeover) backends, waveform strategy |
-| `libreink-input` | planned | raw multitouch, Wacom pen, power button (takeover mode) |
-| `libreink-hershey` | planned | Hershey single-stroke plotter fonts as polylines |
-| `libreink-text` | planned | antialiased TrueType typesetting (fontdue), glyph cache |
-| `libreink-page` | planned | vector ink page model: strokes, AI patches, JSON persistence |
-| `libreink-svg` | planned | SVG → pen strokes in page coordinates (math, code, text) |
+| `libreink-core` | extracted | RGB565 framebuffer model, drawing primitives, 5x7 chrome font, PNG encode/decode, ink vocabulary types (`Stroke`/`TextRun`), app identity |
+| `libreink-display` | extracted | qtfb (windowed) + rm2fb (takeover) backends, per-update waveform strategy |
+| `libreink-input` | extracted | raw multitouch, Wacom pen, power button (takeover mode) |
+| `libreink-hershey` | extracted | Hershey single-stroke plotter fonts (sans/script/serif/Greek/math) as polylines |
+| `libreink-text` | extracted | antialiased TrueType typesetting (fontdue): embedded EB Garamond + Google Sans Code |
+| `libreink-page` | extracted | vector ink page model: user strokes + AI patches, darkest-wins re-render, undo/move, JSON persistence |
+| `libreink-svg` | extracted | agent SVG → pen strokes in page coordinates (shapes, paths, hatched fills, plotter or typeset text) |
 | `libreink-pi` | planned | transport for driving a headless [pi](https://github.com/badlogic/pi-mono) agent from an app |
 
 Design notes and the extraction roadmap live in the source apps' repository

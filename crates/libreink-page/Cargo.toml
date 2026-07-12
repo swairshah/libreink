@@ -1,0 +1,15 @@
+[package]
+name = "libreink-page"
+description = "Vector ink page model for reMarkable apps: user strokes + AI patches, darkest-wins re-rendering, undo/move machinery, JSON persistence"
+keywords = ["remarkable", "eink", "ink", "vector", "handwriting"]
+categories = ["embedded", "data-structures"]
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+serde_json = "1"
+libreink-core = { path = "../libreink-core", version = "0.1.0" }
+libreink-text = { path = "../libreink-text", version = "0.1.0" }
