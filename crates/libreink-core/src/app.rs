@@ -19,3 +19,31 @@ impl AppId {
         std::env::var(format!("{}_{}", self.env_prefix, key)).ok()
     }
 }
+
+use std::sync::atomic::AtomicBool;
+use std::sync::Once;
+
+static SHUTDOWN: AtomicBool = AtomicBool::new(false);
+static INSTALL: Once = Once::new();
+
+extern "C" fn on_signal(_: libc::c_int) {
+    SHUTDOWN.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The polite-exit flag: SIGINT/SIGTERM set it instead of killing the
+/// process, so the main loop can finish cleanly — which matters most in
+/// takeover mode, where a clean exit is what lets the launch script
+/// restore xochitl. Handlers are installed on first call (idempotent),
+/// deliberately WITHOUT SA_RESTART: a blocking poll() returns EINTR when
+/// the signal lands, so the loop observes the flag immediately.
+///
+/// Loop shape: `while !shutdown_flag().load(Ordering::Relaxed) { ... }`
+pub fn shutdown_flag() -> &'static AtomicBool {
+    INSTALL.call_once(|| unsafe {
+        let mut sa: libc::sigaction = std::mem::zeroed();
+        sa.sa_sigaction = on_signal as *const () as usize; /* no SA_RESTART */
+        libc::sigaction(libc::SIGTERM, &sa, std::ptr::null_mut());
+        libc::sigaction(libc::SIGINT, &sa, std::ptr::null_mut());
+    });
+    &SHUTDOWN
+}

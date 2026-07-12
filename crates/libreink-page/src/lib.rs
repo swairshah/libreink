@@ -62,41 +62,7 @@ pub struct OwnedStroke {
     pub stroke: Stroke,
 }
 
-#[derive(Clone, Copy, PartialEq)]
-pub struct Rect {
-    pub x0: i32,
-    pub y0: i32,
-    pub x1: i32, /* inclusive */
-    pub y1: i32,
-}
-
-impl Rect {
-    pub fn union(self, o: Rect) -> Rect {
-        Rect {
-            x0: self.x0.min(o.x0),
-            y0: self.y0.min(o.y0),
-            x1: self.x1.max(o.x1),
-            y1: self.y1.max(o.y1),
-        }
-    }
-    pub fn pad(self, p: i32) -> Rect {
-        Rect { x0: self.x0 - p, y0: self.y0 - p, x1: self.x1 + p, y1: self.y1 + p }
-    }
-    pub fn clamp_screen(self) -> Rect {
-        Rect {
-            x0: self.x0.clamp(0, SCREEN_W - 1),
-            y0: self.y0.clamp(0, SCREEN_H - 1),
-            x1: self.x1.clamp(0, SCREEN_W - 1),
-            y1: self.y1.clamp(0, SCREEN_H - 1),
-        }
-    }
-    pub fn w(&self) -> i32 {
-        self.x1 - self.x0 + 1
-    }
-    pub fn h(&self) -> i32 {
-        self.y1 - self.y0 + 1
-    }
-}
+pub use libreink_core::geom::Rect;
 
 /// One horizontal "row" of ink on the page (see `Page::ink_bands`).
 pub struct Band {

@@ -153,3 +153,23 @@ impl Framebuffer {
 pub fn text_width(s: &str, scale: i32) -> i32 {
     s.chars().count() as i32 * ADVANCE * scale
 }
+
+impl Framebuffer {
+    /// Stamp interpolated discs from (x0, y0) to (x1, y1) — one pen-frame
+    /// segment. Pen samples land far apart during fast strokes; without
+    /// interpolation ink comes out dotted. Returns the covering rectangle
+    /// (pad included) for dirty-tracking (see `crate::flush::InkFlush`).
+    pub fn stroke_segment(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, r: i32, c: u16) -> crate::geom::Rect {
+        let (dx, dy) = (x1 - x0, y1 - y0);
+        let steps = dx.abs().max(dy.abs()).max(1);
+        for step in 0..=steps {
+            self.disc(x0 + dx * step / steps, y0 + dy * step / steps, r, c);
+        }
+        crate::geom::Rect {
+            x0: x0.min(x1) - r,
+            y0: y0.min(y1) - r,
+            x1: x0.max(x1) + r,
+            y1: y0.max(y1) + r,
+        }
+    }
+}
