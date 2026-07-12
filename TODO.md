@@ -1,0 +1,43 @@
+# TODO
+
+## Crates
+
+- **libreink-pi** — the last extraction: transport for driving a headless
+  [pi](https://github.com/badlogic/pi-mono) agent from an app. Spawn
+  `pi --mode rpc`, speak its JSONL protocol (drain/translate to events,
+  image messages, dialog dismissal), plus the nonblocking unix tool socket
+  an extension calls back on. Prompts, tool semantics, session dirs and
+  extension paths stay in the apps — transport only.
+
+## Testing
+
+- Golden-image harness for libreink-svg: fixture SVG → strokes → stamp to
+  an in-memory framebuffer → own PNG encoder → compare checked-in goldens
+  (write actual + diff on mismatch). Build the fixture corpus from real
+  agent traces: math, code blocks, mixed fonts, underlines, arrows, fills,
+  odd viewBoxes. The geometry-invariant tests in `libreink-svg/tests`
+  are the always-on layer under this.
+- Protocol conformance tests: in-test fake servers for the rm2fb wire
+  format (32-byte update struct + ack byte) and qtfb (SEQPACKET + shm);
+  assert exact byte sequences.
+- A small `libreink-demo` on-device exerciser: waveform gallery page
+  (DU / GL16 / partial GC16 / GC16-full side by side), input echo,
+  svg render of a fixture — for what no simulator can show.
+
+## Before publishing to crates.io
+
+- License review of the qtfb client: it was written against the protocol
+  of rm-appload's GPL-3.0 reference clients. Wire formats aren't
+  copyrightable and this is an independent implementation, but give it a
+  deliberate pass (or ask asivery) before `libreink-display` ships.
+- All `libreink-*` names verified free (2026-07-11). Publish order must
+  follow the dependency graph: core → hershey/text → input/display →
+  page → svg.
+
+## Nice to have
+
+- `kb.rs` (on-screen keyboard input) into libreink-input.
+- Caller-suppliable fonts in libreink-text (the three embedded OFL faces
+  become defaults, not the only option).
+- Battery/charging status module (the one libremarkable feature worth
+  mirroring).

@@ -14,25 +14,24 @@ print rendering).
 
 ## Crates
 
-| Crate | Status | What it is |
-|---|---|---|
-| `libreink-core` | extracted | RGB565 framebuffer model, drawing primitives, 5x7 chrome font, PNG encode/decode, ink vocabulary types (`Stroke`/`TextRun`), app identity |
-| `libreink-display` | extracted | qtfb (windowed) + rm2fb (takeover) backends, per-update waveform strategy |
-| `libreink-input` | extracted | raw multitouch, Wacom pen, power button (takeover mode) |
-| `libreink-hershey` | extracted | Hershey single-stroke plotter fonts (sans/script/serif/Greek/math) as polylines |
-| `libreink-text` | extracted | antialiased TrueType typesetting (fontdue): embedded EB Garamond + Google Sans Code |
-| `libreink-page` | extracted | vector ink page model: user strokes + AI patches, darkest-wins re-render, undo/move, JSON persistence |
-| `libreink-svg` | extracted | agent SVG → pen strokes in page coordinates (shapes, paths, hatched fills, plotter or typeset text) |
-| `libreink-pi` | planned | transport for driving a headless [pi](https://github.com/badlogic/pi-mono) agent from an app |
+| Crate | What it is |
+|---|---|
+| `libreink-core` | RGB565 framebuffer model, drawing primitives, 5x7 chrome font, PNG encode/decode, ink vocabulary types (`Stroke`/`TextRun`), app identity |
+| `libreink-display` | qtfb (windowed) + rm2fb (takeover) backends, per-update waveform strategy |
+| `libreink-input` | raw multitouch, Wacom pen, power button (takeover mode) |
+| `libreink-hershey` | Hershey single-stroke plotter fonts (sans/script/serif/Greek/math) as polylines |
+| `libreink-text` | antialiased TrueType typesetting (fontdue): embedded EB Garamond + Google Sans Code |
+| `libreink-page` | vector ink page model: user strokes + AI patches, darkest-wins re-render, undo/move, JSON persistence |
+| `libreink-svg` | agent SVG → pen strokes in page coordinates (shapes, paths, hatched fills, plotter or typeset text) |
 
-Design notes and the extraction roadmap live in the source apps' repository
-for now.
+What's next lives in [TODO.md](TODO.md).
 
 ## Status
 
-Early extraction in progress. APIs will churn until the consuming apps are
-fully migrated; nothing is published to crates.io yet.
+Extracted from three shipping apps and verified against them (their QEMU
+preview harnesses and on-device). APIs may still churn; nothing is
+published to crates.io yet.
 
 ## License
 
-MIT OR Apache-2.0, at your option.
+MIT.
