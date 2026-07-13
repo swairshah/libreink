@@ -32,7 +32,6 @@ pub const CELL_H: i32 = 92;
 /// Gap between the toggle button and the first item cell.
 const GAP: i32 = 14;
 
-const GRAY: u16 = 0x8410; /* mid gray, RGB565 */
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Icon {
@@ -141,17 +140,15 @@ impl EdgeToolbar {
     fn draw_strip(&self, fb: &mut Framebuffer) {
         let x0 = self.cx - STRIP_W / 2;
         let top = self.cy + BTN_R + GAP;
-        let h = self.items.len() as i32 * CELL_H;
-        fb.fill_rect(x0, top, STRIP_W, h, WHITE);
-        /* a hairline on the inner (page-facing) edge only — clean, like
-         * the stock strip which reads as part of the margin */
-        fb.fill_rect(x0, top, 1, h, GRAY);
-        fb.fill_rect(x0 + STRIP_W - 1, top, 1, h, GRAY);
+        /* no panel: each icon floats on its own small plate, so the page
+         * stays visible between the tools — the stock-margin look */
         for (i, item) in self.items.iter().enumerate() {
             let cy = top + i as i32 * CELL_H + CELL_H / 2;
             let cx = x0 + STRIP_W / 2;
             if item.active {
                 fb.fill_rect(cx - 30, cy - 30, 60, 60, BLACK);
+            } else {
+                fb.disc(cx, cy, 30, WHITE); /* halo: readable over ink */
             }
             let ink = if item.active { WHITE } else { BLACK };
             draw_icon(fb, item.icon, cx, cy, ink);

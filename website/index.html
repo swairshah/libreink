@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>libreink — native reMarkable 2 apps in Rust</title>
+<meta name="description" content="Rust crates for building native reMarkable 2 applications — e-ink waveform control, hardware-rate pen input, plotter and typeset text, a vector ink page model, and an SVG-to-pen-strokes renderer for AI agents.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M6 24 Q10 8 16 16 T26 10' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
+<script>
+  (function () {
+    var t = localStorage.getItem("theme");
+    if (t === "dark" || t === "light") document.documentElement.dataset.theme = t;
+  })();
+</script>
+<style>
+  :root {
+    --paper: #fbfaf7;
+    --ink: #1a1a1a;
+    --faint: #6b6b66;
+    --rule: #d8d5cc;
+    --codebg: #f2f0ea;
+    color-scheme: light;
+  }
+  :root[data-theme="dark"] {
+    --paper: #171614;
+    --ink: #e8e4d9;
+    --faint: #9a958a;
+    --rule: #38352f;
+    --codebg: #221f1c;
+    color-scheme: dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #171614;
+      --ink: #e8e4d9;
+      --faint: #9a958a;
+      --rule: #38352f;
+      --codebg: #221f1c;
+      color-scheme: dark;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-font-smoothing: antialiased; font-size: 22px; }
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    transition: background 0.25s ease, color 0.25s ease;
+    font-family: "EB Garamond", Garamond, Georgia, serif;
+    font-size: 27px;
+    line-height: 1.55;
+  }
+  main {
+    max-width: 44rem;
+    margin: 0 auto;
+    padding: 3.5rem 1.4rem 5rem;
+  }
+  header { margin-bottom: 3rem; position: relative; }
+  #theme-toggle {
+    position: absolute;
+    top: 0;
+    right: 0;
+    font: italic 0.95rem "EB Garamond", Garamond, Georgia, serif;
+    color: var(--faint);
+    background: none;
+    border: none;
+    border-bottom: 1px solid var(--rule);
+    padding: 0 0 1px;
+    cursor: pointer;
+  }
+  #theme-toggle:hover { color: var(--ink); border-bottom-color: var(--ink); }
+  h1 {
+    font-size: 2.6rem;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    margin: 0.6rem 0 0.2rem;
+  }
+  .tagline {
+    font-style: italic;
+    color: var(--faint);
+    margin: 0;
+    font-size: 1.15rem;
+  }
+  h2 {
+    font-size: 1.35rem;
+    font-weight: 600;
+    margin: 3rem 0 0.7rem;
+  }
+  h2::after {
+    content: "";
+    display: block;
+    width: 3.5rem;
+    border-bottom: 1px solid var(--ink);
+    margin-top: 0.35rem;
+  }
+  p { margin: 0.9rem 0; }
+  a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+  a:hover { text-decoration-thickness: 2px; }
+  strong { font-weight: 600; }
+
+  .squiggle { display: block; }
+  .squiggle path {
+    stroke: var(--ink);
+    stroke-width: 2.2;
+    fill: none;
+    stroke-linecap: round;
+    stroke-dasharray: 460;
+    stroke-dashoffset: 460;
+    animation: draw 1.4s ease-out 0.2s forwards;
+  }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    .squiggle path { animation: none; stroke-dashoffset: 0; }
+  }
+
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    margin: 1.2rem 0;
+    font-size: 0.95rem;
+  }
+  th {
+    text-align: left;
+    font-weight: 600;
+    border-bottom: 1.5px solid var(--ink);
+    padding: 0.35rem 0.8rem 0.35rem 0;
+  }
+  td {
+    border-bottom: 1px solid var(--rule);
+    padding: 0.45rem 0.8rem 0.45rem 0;
+    vertical-align: top;
+  }
+  td:first-child, th:first-child { white-space: nowrap; }
+
+  code {
+    font-family: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    font-size: 0.78em;
+    background: var(--codebg);
+    padding: 0.1em 0.35em;
+    border-radius: 3px;
+  }
+  pre {
+    background: var(--codebg);
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+    padding: 1rem 1.2rem;
+    overflow-x: auto;
+    line-height: 1.5;
+    margin: 1.2rem 0;
+  }
+  pre code { background: none; padding: 0; font-size: 0.72rem; }
+  pre .c { color: var(--faint); }
+
+  .aside {
+    border-left: 2px solid var(--ink);
+    padding-left: 1.1rem;
+    margin: 1.4rem 0;
+    font-size: 0.98rem;
+  }
+  ul { padding-left: 1.3rem; margin: 0.9rem 0; }
+  li { margin: 0.4rem 0; }
+  li::marker { color: var(--faint); }
+
+  @media (max-width: 900px) {
+    html { font-size: 18px; }
+    body { font-size: 21px; }
+    h1 { font-size: 2.1rem; }
+  }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <button id="theme-toggle" aria-label="Toggle dark mode">lights out</button>
+  <svg class="squiggle" width="150" height="44" viewBox="0 0 150 44" aria-hidden="true">
+    <path d="M6 34 C 20 6, 34 6, 44 24 S 62 42, 74 26 S 92 4, 106 18 S 128 36, 144 12"/>
+  </svg>
+  <h1>libreink</h1>
+  <p class="tagline">Rust crates for native reMarkable&nbsp;2 apps, from the framebuffer up.</p>
+</header>
+
+<p>E-ink waveform control, hardware-rate pen input, plotter and typeset
+text, a vector ink page model, and a renderer that turns an AI agent&rsquo;s
+SVG into pen strokes. Everything here was extracted from the Paper family
+of shipping apps — a pixel-faithful xochitl replacement, an AI notebook,
+and a PDF reader — so the APIs are shaped by real use and the latency
+claims are measured on glass, not guessed.</p>
+
+<p>Source and docs: <a href="https://github.com/swairshah/libreink">github.com/swairshah/libreink</a>. MIT.</p>
+
+<h2>Why homebrew drawing apps feel laggy</h2>
+
+<p>It is almost never the drawing code. It is the compositor sitting
+between your pixels and the panel, plus pen events queuing behind your own
+screen updates. A libreink app runs in one of two modes — and your
+launcher, not your code, decides which:</p>
+
+<table>
+  <tr><th></th><th>Windowed (AppLoad/qtfb)</th><th>Takeover (rm2fb)</th></tr>
+  <tr><td>xochitl</td><td>keeps running; you are a window inside it</td><td><strong>stopped</strong>; you own the panel</td></tr>
+  <tr><td>pixel path</td><td>your shm → xochitl&rsquo;s Qt scene → its e-ink backend</td><td>your shm <em>is</em> the framebuffer the engine scans out</td></tr>
+  <tr><td>update latency</td><td>bounded by xochitl&rsquo;s event loop, which stalls during refreshes</td><td>one 32-byte socket write + ack, straight to the EPDC</td></tr>
+  <tr><td>waveform control</td><td>a sticky global mode</td><td>chosen <strong>per update</strong> — DU ink, GL16 text, GC16 page turns</td></tr>
+  <tr><td>pen input</td><td>forwarded by xochitl in ~50&nbsp;ms bursts</td><td>read from <code>/dev/input</code> yourself at ~1&nbsp;ms</td></tr>
+  <tr><td>good for</td><td>previews, simulators, casual tools</td><td>anything where ink must feel like a pen</td></tr>
+</table>
+
+<p>Takeover mode removes both bottlenecks, and it is what the apps these
+crates come from run in. <code>Display::open()</code> picks the right backend
+automatically — write your app once, package it for the mode you want.</p>
+
+<h2>The crates</h2>
+
+<table>
+  <tr><td><code>libreink-core</code></td><td>RGB565 framebuffer model, drawing primitives, 5×7 chrome font, PNG encode/decode, ink vocabulary types, app identity</td></tr>
+  <tr><td><code>libreink-display</code></td><td>qtfb (windowed) + rm2fb (takeover) backends behind one <code>Display</code>, per-update waveform strategy</td></tr>
+  <tr><td><code>libreink-input</code></td><td>raw multitouch, Wacom pen with pressure and the eraser end, palm-rejection guard, power button + suspend helpers</td></tr>
+  <tr><td><code>libreink-hershey</code></td><td>Hershey single-stroke plotter fonts as polylines — text that animates and erases like pen strokes</td></tr>
+  <tr><td><code>libreink-text</code></td><td>antialiased TrueType typesetting: embedded EB&nbsp;Garamond + Google Sans Code, glyph cache, grey-level blending</td></tr>
+  <tr><td><code>libreink-page</code></td><td>vector ink page model: user strokes + AI patches, darkest-wins re-render, undo/move, JSON persistence</td></tr>
+  <tr><td><code>libreink-svg</code></td><td>agent SVG → pen strokes in page coordinates: shapes, paths, hatched fills, any viewBox remapped onto the page</td></tr>
+  <tr><td><code>libreink-app</code></td><td>the session layer: one input hub for both runtime modes, composable into your own poll loop</td></tr>
+</table>
+
+<p>Everything sits on <code>core</code>; the crates above it have no device
+dependencies, so <code>cargo test</code> runs their suites on your laptop.</p>
+
+<h2>What an app looks like</h2>
+
+<p>The skeleton every libreink app shares — this is the
+<code>simple-sketch</code> example, abridged:</p>
+
+<pre><code>let (display, mut fb) = Display::open(APP)?;   <span class="c">// windowed OR takeover, decided at launch</span>
+let mut hub = InputHub::open(APP, &amp;display);   <span class="c">// pen, touch, palm guard, quit gesture</span>
+let mut flush = InkFlush::new(Duration::from_millis(8));
+
+while !stop.load(Ordering::Relaxed) {
+    let mut fds = hub.pollfds(&amp;display);
+    libc::poll(fds.as_mut_ptr(), fds.len() as _, flush.poll_timeout_ms());
+
+    hub.drain(&amp;display, |ev| match ev {
+        InputEvent::Pen { phase, x, y, .. } =&gt; <span class="c">/* stamp; flush.mark(rect) */</span>
+        InputEvent::Touch { phase, x, y }   =&gt; <span class="c">/* chrome taps, palm-filtered */</span>
+        InputEvent::Quit                    =&gt; <span class="c">/* five fingers on the glass */</span>
+        _ =&gt; {}
+    });
+
+    if let Some(r) = flush.take_due() {
+        display.update(r.x0, r.y0, r.w(), r.h(), Wave::Ink);
+    }
+}</code></pre>
+
+<p>Three rules of thumb baked into that shape: stamp pixels immediately
+but flush panel updates on a clock (one update per pen frame would queue
+and lag); read the pen directly even in windowed mode (the digitizer
+streams at hardware rate with pressure — AppLoad&rsquo;s forwarded events
+don&rsquo;t); and in takeover, remember you <em>are</em> the window system —
+nobody else forwards input or handles the power button.</p>
+
+<div class="aside">
+<p><strong>Only the pen inks.</strong> The convention all libreink apps
+follow, and the reason a resting palm never scribbles in them: the pen
+draws, fingers never do. Fingers scroll, tap chrome, and gesture. Five
+fingers on the glass at once means quit. No heuristic fully solves palm
+rejection; this policy simply removes the problem.</p>
+</div>
+
+<h2>Getting started</h2>
+
+<pre><code>rustup target add armv7-unknown-linux-musleabihf   <span class="c"># static ARMv7, no device libs</span>
+git clone https://github.com/swairshah/libreink
+cd libreink &amp;&amp; cargo test                          <span class="c"># host-side suites</span>
+cd examples/simple-sketch
+make deploy HOST=root@&lt;tablet-ip&gt;                  <span class="c"># build + install over ssh</span></code></pre>
+
+<p>Then tap <strong>Libreink Sketch</strong> in AppLoad on the tablet. The
+example is the intended template: a complete two-mode app — direct pen
+input with palm rejection, dirty-rect ink batching, raw touch and the
+five-finger exit, the full takeover launch chain — in ~170 lines of
+commented Rust and two shell scripts. Copy it and start deleting.</p>
+
+<p>You&rsquo;ll want a reMarkable&nbsp;2 on OS&nbsp;3.20+ with the
+<a href="https://github.com/asivery/rM-xovi-extensions">Xovi</a> +
+<a href="https://github.com/asivery/rm-appload">AppLoad</a> stack and ssh
+access. The <a href="https://github.com/swairshah/libreink/blob/main/GUIDE.md">GUIDE</a>
+covers the launch chain, waveforms, and the deploy layout in detail — read
+it before writing your first app.</p>
+
+<h2>How this relates to libremarkable</h2>
+
+<p><a href="https://github.com/canselcik/libremarkable">libremarkable</a>
+is the established framework, built rM1-first around the mxcfb ioctl
+interface; on the rM2 it runs through a compatibility shim. libreink is
+rM2-native for the modern OS: it speaks the rm2fb server&rsquo;s own protocol —
+which is what buys per-update waveform choice and the temperature-pinned
+page turns — knows about AppLoad windowed apps, and adds the layers above
+the framebuffer: plotter fonts, typeset text, the ink page model, and
+SVG-to-strokes for AI agents. If you target the rM1, use libremarkable;
+if you target the rM2 on current firmware, start here.</p>
+
+<h2>Status</h2>
+
+<p>Extracted from three shipping apps and verified against them, with QEMU
+preview harnesses and on-device testing. APIs may still churn; nothing is
+published to crates.io yet. What&rsquo;s next lives in
+<a href="https://github.com/swairshah/libreink/blob/main/TODO.md">TODO.md</a>.</p>
+
+</main>
+
+<script>
+  (function () {
+    var root = document.documentElement;
+    var btn = document.getElementById("theme-toggle");
+    var mq = window.matchMedia("(prefers-color-scheme: dark)");
+    function isDark() {
+      var t = root.dataset.theme;
+      return t ? t === "dark" : mq.matches;
+    }
+    function label() { btn.textContent = isDark() ? "lights on" : "lights out"; }
+    btn.addEventListener("click", function () {
+      var next = isDark() ? "light" : "dark";
+      root.dataset.theme = next;
+      localStorage.setItem("theme", next);
+      label();
+    });
+    mq.addEventListener("change", label);
+    label();
+  })();
+</script>
+</body>
+</html>
