@@ -86,6 +86,30 @@ impl Pi {
         let bin = cfg.app.env("PI_BIN").unwrap_or_else(|| "/home/root/bin/pi".into());
         let home = std::env::var("HOME").unwrap_or_else(|_| "/home/root".into());
         let _ = std::fs::create_dir_all(&cfg.session_dir);
+        /* a session that has grown huge (page images accumulate) would be
+         * loaded WHOLE into node's heap by --continue — the 55MB session
+         * that OOM-looped pi on the tablet was exactly this. Archive any
+         * oversized session and start fresh: standing-instruction files
+         * carry the durable memory, the transcript is expendable. */
+        const SESSION_CAP: u64 = 15 * 1024 * 1024;
+        if let Ok(rd) = std::fs::read_dir(&cfg.session_dir) {
+            for e in rd.flatten() {
+                let p = e.path();
+                if p.extension().is_some_and(|x| x == "jsonl")
+                    && e.metadata().map(|m| m.len()).unwrap_or(0) > SESSION_CAP
+                {
+                    let mut arch = p.clone();
+                    arch.set_extension("jsonl.archived");
+                    let _ = std::fs::rename(&p, &arch);
+                    println!(
+                        "{}: session {} outgrew {}MB; archived (fresh session)",
+                        cfg.app.name,
+                        p.file_name().and_then(|n| n.to_str()).unwrap_or("?"),
+                        SESSION_CAP / (1024 * 1024),
+                    );
+                }
+            }
+        }
         let resumed = std::fs::read_dir(&cfg.session_dir)
             .map(|rd| {
                 rd.flatten()
