@@ -17,3 +17,4 @@ pub mod flush;
 pub mod font;
 pub mod png;
 pub mod png_dec;
+pub mod toolbar;
