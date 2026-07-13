@@ -27,8 +27,8 @@ use crate::geom::Rect;
 pub const STRIP_W: i32 = 96;
 /// The toggle button's radius.
 pub const BTN_R: i32 = 26;
-/// One item cell's height in the unfolded strip.
-pub const CELL_H: i32 = 92;
+/// One item cell's height in the unfolded strip (icon + label).
+pub const CELL_H: i32 = 104;
 /// Gap between the toggle button and the first item cell.
 const GAP: i32 = 14;
 
@@ -58,6 +58,9 @@ pub enum Icon {
 pub struct Item {
     pub id: u32,
     pub icon: Icon,
+    /// A tiny caption under the icon (<= 7 chars fits the strip). Icons
+    /// on a 1-bit panel are ambiguous; a word is not.
+    pub label: &'static str,
     /// Meaning is the app's: drawn inverted (filled cell) when true.
     pub active: bool,
 }
@@ -140,18 +143,22 @@ impl EdgeToolbar {
     fn draw_strip(&self, fb: &mut Framebuffer) {
         let x0 = self.cx - STRIP_W / 2;
         let top = self.cy + BTN_R + GAP;
-        /* no panel: each icon floats on its own small plate, so the page
-         * stays visible between the tools — the stock-margin look */
+        let h = self.items.len() as i32 * CELL_H;
+        /* a clean white strip — borderless: it reads as part of the margin */
+        fb.fill_rect(x0, top, STRIP_W, h, WHITE);
         for (i, item) in self.items.iter().enumerate() {
-            let cy = top + i as i32 * CELL_H + CELL_H / 2;
+            let cell = top + i as i32 * CELL_H;
             let cx = x0 + STRIP_W / 2;
+            let icy = cell + 38; /* icon center; caption sits below */
             if item.active {
-                fb.fill_rect(cx - 30, cy - 30, 60, 60, BLACK);
-            } else {
-                fb.disc(cx, cy, 30, WHITE); /* halo: readable over ink */
+                fb.fill_rect(cx - 28, icy - 28, 56, 56, BLACK);
             }
             let ink = if item.active { WHITE } else { BLACK };
-            draw_icon(fb, item.icon, cx, cy, ink);
+            draw_icon(fb, item.icon, cx, icy, ink);
+            if !item.label.is_empty() {
+                let w = crate::draw::text_width(item.label, 2);
+                fb.text(cx - w / 2, cell + 74, item.label, 2, BLACK);
+            }
         }
     }
 }
@@ -184,6 +191,36 @@ fn arc(fb: &mut Framebuffer, cx: i32, cy: i32, r: i32, a0: f32, a1: f32, t: i32,
     }
 }
 
+/// A tilted eraser block (the classic pink-eraser silhouette): an
+/// outlined parallelogram at 45° with a band across its nose.
+fn eraser_block(fb: &mut Framebuffer, cx: i32, cy: i32, c: u16) {
+    /* corners of a 24x13 rect rotated 45° about (cx, cy) */
+    let p = [
+        (cx + 13, cy - 4),
+        (cx + 4, cy - 13),
+        (cx - 13, cy + 4),
+        (cx - 4, cy + 13),
+    ];
+    for i in 0..4 {
+        let (x0, y0) = p[i];
+        let (x1, y1) = p[(i + 1) % 4];
+        fb.stroke_segment(x0, y0, x1, y1, 1, c);
+    }
+    /* the band: separates the "grip" from the rubbing nose */
+    fb.stroke_segment(cx + 4, cy + 4, cx + 8, cy - 8, 1, c);
+}
+
+fn dashed_box(fb: &mut Framebuffer, cx: i32, cy: i32, hw: i32, hh: i32, c: u16) {
+    for (a0, a1) in [(-hw, -hw / 3), (hw / 3, hw)] {
+        fb.stroke_segment(cx + a0, cy - hh, cx + a1, cy - hh, 1, c);
+        fb.stroke_segment(cx + a0, cy + hh, cx + a1, cy + hh, 1, c);
+    }
+    for (a0, a1) in [(-hh, -hh / 3), (hh / 3, hh)] {
+        fb.stroke_segment(cx - hw, cy + a0, cx - hw, cy + a1, 1, c);
+        fb.stroke_segment(cx + hw, cy + a0, cx + hw, cy + a1, 1, c);
+    }
+}
+
 fn draw_icon(fb: &mut Framebuffer, icon: Icon, cx: i32, cy: i32, c: u16) {
     match icon {
         Icon::Spark => {
@@ -194,21 +231,37 @@ fn draw_icon(fb: &mut Framebuffer, icon: Icon, cx: i32, cy: i32, c: u16) {
             fb.stroke_segment(cx - s, cy + s, cx + s, cy - s, 1, c);
         }
         Icon::Eye => {
-            /* almond: two arcs meeting at the corners */
-            arc(fb, cx, cy + 10, 22, -2.25, -0.9, 1, c);
-            arc(fb, cx, cy - 10, 22, 0.9, 2.25, 1, c);
-            fb.disc(cx, cy, 5, c);
+            /* almond: two arcs meeting at the corners; ringed iris */
+            arc(fb, cx, cy + 11, 24, -2.2, -0.94, 1, c);
+            arc(fb, cx, cy - 11, 24, 0.94, 2.2, 1, c);
+            ring(fb, cx, cy, 7, 1, c);
+            fb.disc(cx, cy, 3, c);
         }
         Icon::Refresh => {
-            arc(fb, cx, cy, 14, -0.5, 4.2, 1, c);
-            /* arrowhead at the arc's end */
-            let (ex, ey) = (cx + (14.0 * (-0.5f32).cos()) as i32, cy + (14.0 * (-0.5f32).sin()) as i32);
-            fb.stroke_segment(ex, ey, ex - 8, ey - 3, 1, c);
-            fb.stroke_segment(ex, ey, ex + 2, ey - 9, 1, c);
+            arc(fb, cx, cy, 13, -0.35, 4.4, 1, c);
+            /* solid arrowhead at the arc's end (pointing along the arc) */
+            let (ex, ey) = (
+                cx + (13.0 * (-0.35f32).cos()) as i32,
+                cy + (13.0 * (-0.35f32).sin()) as i32,
+            );
+            for t in 0..5 {
+                fb.stroke_segment(ex - 7 + t, ey - 8 + t, ex - 7 + t, ey + 2 - t, 1, c);
+            }
         }
         Icon::Eraser => {
-            fb.rect_outline(cx - 14, cy - 10, 28, 16, 2, c);
-            fb.stroke_segment(cx - 18, cy + 14, cx + 18, cy + 14, 1, c);
+            eraser_block(fb, cx, cy - 2, c);
+            fb.stroke_segment(cx - 15, cy + 15, cx + 7, cy + 15, 1, c);
+        }
+        Icon::EraserPixel => {
+            eraser_block(fb, cx + 3, cy - 5, c);
+            /* a dotted trail it leaves behind */
+            for i in 0..3 {
+                fb.disc(cx - 13 + i * 9, cy + 13, 2, c);
+            }
+        }
+        Icon::EraserRegion => {
+            dashed_box(fb, cx, cy, 16, 14, c);
+            eraser_block(fb, cx, cy, c);
         }
         Icon::Undo => {
             arc(fb, cx + 2, cy + 2, 13, std::f32::consts::PI, std::f32::consts::TAU - 0.9, 1, c);
@@ -222,32 +275,9 @@ fn draw_icon(fb: &mut Framebuffer, icon: Icon, cx: i32, cy: i32, c: u16) {
             fb.disc(cx - 14, cy + 14, 2, c);
         }
         Icon::Lasso => {
-            /* a dashed loop with a little tail */
-            let n = 8;
-            for i in 0..n {
-                let a0 = i as f32 / n as f32 * std::f32::consts::TAU;
-                let a1 = a0 + 0.55;
-                arc(fb, cx, cy - 2, 13, a0, a1, 1, c);
-            }
-            fb.stroke_segment(cx + 9, cy + 8, cx + 15, cy + 15, 1, c);
-        }
-        Icon::EraserPixel => {
-            fb.rect_outline(cx - 6, cy - 14, 20, 14, 2, c);
-            for i in 0..4 {
-                fb.disc(cx - 14 + i * 8, cy + 10, 2, c);
-            }
-        }
-        Icon::EraserRegion => {
-            /* dashed box */
-            for (x0, x1) in [(-14, -5), (2, 11)] {
-                fb.stroke_segment(cx + x0, cy - 12, cx + x1, cy - 12, 1, c);
-                fb.stroke_segment(cx + x0, cy + 12, cx + x1, cy + 12, 1, c);
-            }
-            for (y0, y1) in [(-12, -3), (4, 12)] {
-                fb.stroke_segment(cx - 14, cy + y0, cx - 14, cy + y1, 1, c);
-                fb.stroke_segment(cx + 14, cy + y0, cx + 14, cy + y1, 1, c);
-            }
-            fb.stroke_segment(cx - 8, cy - 6, cx + 8, cy + 6, 1, c);
+            /* marching-ants selection box with a corner handle */
+            dashed_box(fb, cx, cy, 15, 12, c);
+            fb.disc(cx + 15, cy + 12, 4, c);
         }
     }
 }
