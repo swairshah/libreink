@@ -22,6 +22,7 @@ use serde_json::{json, Value};
 
 pub use libreink_core::geom::{Pt, Stroke, TextRun, AI_GRAY, USER_GRAY};
 
+#[derive(Clone)]
 pub struct Patch {
     pub id: u64,
     pub strokes: Vec<Stroke>,

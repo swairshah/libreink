@@ -45,6 +45,12 @@ pub enum Icon {
     Eraser,
     /// An undo arrow (left-curling).
     Undo,
+    /// A redo arrow (right-curling — Undo mirrored).
+    Redo,
+    /// The pixel-grid "Pi" from the pi app icon.
+    Pi,
+    /// A hand-drawn squiggle — "render/generate".
+    Squiggle,
     /// A pen nib.
     Pen,
     /// A dashed lasso loop — "select".
@@ -268,6 +274,44 @@ fn draw_icon(fb: &mut Framebuffer, icon: Icon, cx: i32, cy: i32, c: u16) {
             let (ex, ey) = (cx + 2 - 13, cy + 2);
             fb.stroke_segment(ex, ey, ex - 6, ey - 7, 1, c);
             fb.stroke_segment(ex, ey, ex + 8, ey - 6, 1, c);
+        }
+        Icon::Redo => {
+            arc(fb, cx - 2, cy + 2, 13, std::f32::consts::PI + 0.9, std::f32::consts::TAU, 1, c);
+            let (ex, ey) = (cx - 2 + 13, cy + 2);
+            fb.stroke_segment(ex, ey, ex + 6, ey - 7, 1, c);
+            fb.stroke_segment(ex, ey, ex - 8, ey - 6, 1, c);
+        }
+        Icon::Pi => {
+            /* the pi app's pixel glyph: a blocky P with an i tucked in */
+            const ROWS: [[u8; 4]; 5] = [
+                [1, 1, 1, 0],
+                [1, 0, 1, 0],
+                [1, 1, 0, 1],
+                [1, 0, 0, 1],
+                [1, 0, 0, 1],
+            ];
+            let cell = 7;
+            let (x0, y0) = (cx - 2 * cell, cy - 5 * cell / 2);
+            for (r, row) in ROWS.iter().enumerate() {
+                for (col, &v) in row.iter().enumerate() {
+                    if v == 1 {
+                        fb.fill_rect(x0 + col as i32 * cell, y0 + r as i32 * cell, cell, cell, c);
+                    }
+                }
+            }
+        }
+        Icon::Squiggle => {
+            /* a hand squiggle: one and a half sine waves, drawn thick */
+            let mut last: Option<(i32, i32)> = None;
+            for i in 0..=20 {
+                let t = i as f32 / 20.0;
+                let x = cx - 16 + (32.0 * t) as i32;
+                let y = cy + (8.0 * (t * std::f32::consts::TAU * 1.25).sin()) as i32;
+                if let Some((lx, ly)) = last {
+                    fb.stroke_segment(lx, ly, x, y, 1, c);
+                }
+                last = Some((x, y));
+            }
         }
         Icon::Pen => {
             fb.stroke_segment(cx - 12, cy + 12, cx + 8, cy - 8, 2, c);
