@@ -51,6 +51,8 @@ pub enum Icon {
     Pi,
     /// A hand-drawn squiggle — "render/generate".
     Squiggle,
+    /// A power symbol — "restart/reset".
+    Restart,
     /// A pen nib.
     Pen,
     /// A dashed lasso loop — "select".
@@ -299,6 +301,20 @@ fn draw_icon(fb: &mut Framebuffer, icon: Icon, cx: i32, cy: i32, c: u16) {
                     }
                 }
             }
+        }
+        Icon::Restart => {
+            /* power glyph: broken ring + a stem through the gap */
+            arc(
+                fb,
+                cx,
+                cy + 2,
+                13,
+                -std::f32::consts::FRAC_PI_2 + 0.6,
+                std::f32::consts::PI * 1.5 - 0.6,
+                1,
+                c,
+            );
+            fb.stroke_segment(cx, cy - 14, cx, cy - 1, 2, c);
         }
         Icon::Squiggle => {
             /* a hand squiggle: one and a half sine waves, drawn thick */
