@@ -151,6 +151,8 @@ pub enum Feature {
     PageGoTo,
     /// Next page.
     PageNext,
+    /// Insert a fresh blank page after the current page.
+    PageAdd,
     Home,
     /// An app-specific button; comes back as [`Action::Custom`]`(id)`.
     Custom { id: u32, icon: Icon, label: &'static str },
@@ -193,6 +195,7 @@ pub enum Action {
     PagePrev,
     PageGoTo,
     PageNext,
+    PageAdd,
     Home,
     Custom(u32),
 }
@@ -250,6 +253,7 @@ impl EdgeToolbar {
                         Feature::PagePrev => Action::PagePrev,
                         Feature::PageGoTo => Action::PageGoTo,
                         Feature::PageNext => Action::PageNext,
+                        Feature::PageAdd => Action::PageAdd,
                         Feature::Home => Action::Home,
                         Feature::Custom { id, .. } => Action::Custom(*id),
                     });
@@ -352,6 +356,7 @@ fn look(f: Feature, st: &State) -> (Glyph, &'static str, bool, bool) {
             (Glyph::Text(format!("{}/{}", st.page.0, st.page.1), 2), "PAGE", false, true)
         }
         Feature::PageNext => (i(Icon::Next), "", false, true),
+        Feature::PageAdd => (i(Icon::PageAdd), "ADD PAGE", false, true),
         Feature::Home => (i(Icon::Home), "HOME", false, true),
         Feature::Custom { icon, label, .. } => (i(icon), label, false, true),
     }
@@ -391,6 +396,8 @@ pub enum Icon {
     Prev,
     /// A right chevron — next page.
     Next,
+    /// A page outline with a plus — insert a blank page.
+    PageAdd,
     /// A house outline.
     Home,
 }
@@ -569,6 +576,16 @@ fn draw_icon(fb: &mut Framebuffer, icon: Icon, cx: i32, cy: i32, c: u16) {
             fb.stroke_segment(cx - 7, cy - 13, cx + 7, cy, 2, c);
             fb.stroke_segment(cx + 7, cy, cx - 7, cy + 13, 2, c);
         }
+        Icon::PageAdd => {
+            let (x0, y0, x1, y1) = (cx - 13, cy - 17, cx + 13, cy + 17);
+            fb.stroke_segment(x0, y0, x1 - 7, y0, 1, c);
+            fb.stroke_segment(x1 - 7, y0, x1, y0 + 7, 1, c);
+            fb.stroke_segment(x1, y0 + 7, x1, y1, 1, c);
+            fb.stroke_segment(x1, y1, x0, y1, 1, c);
+            fb.stroke_segment(x0, y1, x0, y0, 1, c);
+            fb.stroke_segment(cx - 7, cy + 1, cx + 7, cy + 1, 1, c);
+            fb.stroke_segment(cx, cy - 6, cx, cy + 8, 1, c);
+        }
         Icon::Home => {
             /* roof */
             fb.stroke_segment(cx - 15, cy - 1, cx, cy - 14, 1, c);
@@ -591,6 +608,7 @@ mod tests {
             Feature::Redo,
             Feature::Eraser,
             Feature::PageGoTo,
+            Feature::PageAdd,
             Feature::Custom { id: 42, icon: Icon::Spark, label: "MAGIC" },
         ])
     }
@@ -606,6 +624,7 @@ mod tests {
             Action::Redo,
             Action::Eraser,
             Action::PageGoTo,
+            Action::PageAdd,
             Action::Custom(42),
         ];
         for (i, want) in expect.iter().enumerate() {
@@ -613,7 +632,7 @@ mod tests {
             assert_eq!(t.hit(t.cx, y), Some(*want), "cell {i}");
         }
         /* just past the last cell: page territory */
-        assert_eq!(t.hit(t.cx, top + 5 * CELL_H + 1), None);
+        assert_eq!(t.hit(t.cx, top + 6 * CELL_H + 1), None);
     }
 
     /// The toggle button answers whether open or closed; a closed strip
@@ -637,7 +656,7 @@ mod tests {
         assert!(closed.y1 <= t.cy + BTN_R + 6);
         t.open = true;
         let open = t.rect();
-        assert!(open.y1 >= t.cy + BTN_R + GAP + 5 * CELL_H);
+        assert!(open.y1 >= t.cy + BTN_R + GAP + 6 * CELL_H);
         assert_eq!(open.x0, t.cx - STRIP_W / 2);
     }
 }
