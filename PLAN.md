@@ -27,10 +27,12 @@ charter). That's where the strongest opinions belong.
 
 - 8 crates extracted, all three apps migrated, CI green, wire-format +
   golden-pixel tests pinned. `examples/simple-sketch` deployed and fast.
-- **In progress (uncommitted): `libreink-core/src/toolbar.rs`** — EdgeToolbar,
-  the stock-style folding edge strip (Spark/Eye/Refresh/… icons, pure stroke
-  geometry). First of the Track-A interaction components. Seed of a
-  sketchbook app.
+- **EdgeToolbar (2026-07-14): feature-config component, adopted everywhere.**
+  Apps declare a `Vec<Feature>` (Undo/Redo/Select/Eraser-modes/Tool-radio/
+  Nudge/PiMode/Refresh/NewSession/Font/Pages/Home/Custom), feed `State` at
+  draw time, get semantic `Action`s back — no item juggling in apps.
+  Sketchbook and Paper both run it (Paper dropped its xochitl-style
+  toolbar.rs + icons.rs); RENDER renamed NUDGE.
 - **Designed, awaiting decisions: the shared context compressor** — see
   `pi-context-management.md` (generalize Paper's `paper-transcribe.ts` into
   `libreink/ext/transcribe.ts` for notebook/reader). Four open decisions at
@@ -41,9 +43,8 @@ charter). That's where the strongest opinions belong.
 
 ## This week
 
-1. **EdgeToolbar** — finish, preview-screenshot it in the harness, commit.
-   Decide: does it live in core (current) or a new `libreink-ui`? (core is
-   fine until a second widget exists.)
+1. ~~**EdgeToolbar**~~ DONE 2026-07-14 — config component in core, adopted
+   by sketchbook + Paper, unit-tested, all previews green.
 2. **Sketchbook example** — a second `examples/` app: blank canvas +
    EdgeToolbar + pi. This becomes the Track-B playground: cheap to gut and
    rewire, no data to protect, deployable in minutes. Build it on the new
@@ -82,7 +83,9 @@ chat logs.
 
 - Ask before committing. Verify via the preview harness (`make preview`)
   before device deploys; goldens re-bless with `LIBREINK_BLESS=1`.
-- Device: `root@192.168.1.2`, auto-sleeps — ask the user to wake it.
+- Device: `root@192.168.1.12` as of 2026-07-14 (DHCP drifts — ask the user
+  when unreachable); auto-sleeps — ask the user to wake it. Pass
+  `HOST=root@<ip>` to make targets.
 - `website/` is the user's own dir — never touch or commit it.
 - The living migration/design log for the app monorepo is
   `~/work/projects/Remarkable/CRATES_PLAN.md`.
