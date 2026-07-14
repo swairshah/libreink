@@ -50,7 +50,7 @@ pub fn text_run_bbox(t: &TextRun) -> Option<Rect> {
 }
 
 /// Which layer a stroke lives in: the user's ink or an AI patch.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Owner {
     User,
     Patch(u64),
@@ -432,6 +432,77 @@ impl Page {
         gone.map(|g| (g, lifted))
     }
 
+    /// Pixel-rubber pass at (x, y): every stroke the disc touches is SPLIT
+    /// into the fragments that survive outside it. Touched originals are
+    /// lifted out and returned with their owners; the fragments replacing
+    /// them get FRESH ids (never the original's — ref-based undo needs the
+    /// two generations distinct) and stay with the original's owner.
+    /// Text-only patches survive. Returns (dirty, lifted, fragment refs),
+    /// or None when the disc touched nothing.
+    pub fn split_at(
+        &mut self,
+        x: f32,
+        y: f32,
+        r: f32,
+    ) -> Option<(Rect, Vec<OwnedStroke>, Vec<(Owner, u64)>)> {
+        let inside = |p: &Pt| {
+            let (dx, dy) = (p.x - x, p.y - y);
+            let rr = r + p.r;
+            dx * dx + dy * dy <= rr * rr
+        };
+        let mut dirty: Option<Rect> = None;
+        let mut removed: Vec<OwnedStroke> = Vec::new();
+        let mut added: Vec<(Owner, u64)> = Vec::new();
+        let mut next = self.next_stroke;
+        {
+            let mut split_list = |list: &mut Vec<Stroke>, owner: Owner| {
+                let mut out: Vec<Stroke> = Vec::with_capacity(list.len());
+                for s in list.drain(..) {
+                    if !s.pts.iter().any(inside) {
+                        out.push(s);
+                        continue;
+                    }
+                    if let Some(b) = stroke_bbox(&s) {
+                        dirty = Some(dirty.map_or(b, |d| d.union(b)));
+                    }
+                    let mut run: Vec<Pt> = Vec::new();
+                    for p in &s.pts {
+                        if inside(p) {
+                            if !run.is_empty() {
+                                let id = next;
+                                next += 1;
+                                added.push((owner, id));
+                                out.push(Stroke { id, gray: s.gray, pts: std::mem::take(&mut run) });
+                            }
+                        } else {
+                            run.push(*p);
+                        }
+                    }
+                    if !run.is_empty() {
+                        let id = next;
+                        next += 1;
+                        added.push((owner, id));
+                        out.push(Stroke { id, gray: s.gray, pts: run });
+                    }
+                    removed.push(OwnedStroke { owner, stroke: s });
+                }
+                *list = out;
+            };
+            split_list(&mut self.strokes, Owner::User);
+            let mut patches = std::mem::take(&mut self.patches);
+            for p in &mut patches {
+                split_list(&mut p.strokes, Owner::Patch(p.id));
+            }
+            self.patches = patches;
+        }
+        self.patches.retain(|p| !p.strokes.is_empty() || !p.texts.is_empty());
+        self.next_stroke = next;
+        if dirty.is_some() {
+            self.dirty = true;
+        }
+        dirty.map(|d| (d, removed, added))
+    }
+
     /// Merge every stroke's bbox (user ink AND patches) into horizontal
     /// bands — the page's "rows of ink", top to bottom. This is what makes
     /// placement a measurement instead of a vision problem: the pause
@@ -696,5 +767,54 @@ impl Page {
         }
         page.next_stroke = next;
         Some(page)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(y: f32) -> Vec<Pt> {
+        (0..10).map(|i| Pt { x: i as f32 * 10.0, y, r: 2.0 }).collect()
+    }
+
+    /// A disc through the middle of a straight stroke lifts the original
+    /// and leaves two fresh-id fragments, points partitioned around it.
+    #[test]
+    fn split_at_partitions_a_stroke() {
+        let mut page = Page::default();
+        let id = page.push_stroke(Stroke { id: 0, gray: USER_GRAY, pts: line(0.0) });
+        let next_before = page.next_stroke;
+
+        let (dirty, removed, added) = page.split_at(45.0, 0.0, 8.0).expect("split");
+        assert_eq!(removed.len(), 1);
+        assert_eq!(removed[0].stroke.id, id);
+        assert_eq!(removed[0].owner, Owner::User);
+        assert_eq!(added.len(), 2, "two surviving fragments");
+        assert_eq!(page.strokes.len(), 2);
+        for s in &page.strokes {
+            assert!(s.id >= next_before, "fragments need fresh ids");
+            assert!(s.pts.iter().all(|p| (p.x - 45.0).abs() > 8.0), "no point inside the disc");
+        }
+        assert!(dirty.w() > 0 && page.dirty);
+        /* untouched pass returns None */
+        assert!(page.split_at(45.0, 500.0, 8.0).is_none());
+    }
+
+    /// Patch strokes split within their patch; a text-only patch survives
+    /// having all its strokes rubbed away.
+    #[test]
+    fn split_at_respects_patches() {
+        let mut page = Page::default();
+        let pid = page.add_patch(vec![Stroke { id: 0, gray: AI_GRAY, pts: line(50.0) }], Vec::new());
+
+        let (_d, removed, added) = page.split_at(45.0, 50.0, 8.0).expect("split");
+        assert_eq!(removed[0].owner, Owner::Patch(pid));
+        assert!(added.iter().all(|&(o, _)| o == Owner::Patch(pid)));
+        assert_eq!(page.patches[0].strokes.len(), 2);
+
+        /* rub the whole patch away point by point: strokes go, patch goes */
+        while page.split_at(45.0, 50.0, 200.0).is_some() {}
+        assert!(page.patches.is_empty(), "stroke-only patch prunes when emptied");
     }
 }
