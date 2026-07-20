@@ -628,6 +628,20 @@ fn math_runs(s: &str) -> Vec<Run> {
             }
             '^' | '_' => {
                 let up = b[i] == '^';
+                /* a subscript needs something to attach to: `x_0` and
+                 * `\alpha_0` subscript, but a bare `_prev` at the start of
+                 * a word is a literal underscore (code identifiers). The
+                 * attach test is the char right before the `_` in the
+                 * SOURCE (buf may be empty right after an earlier run). */
+                if !up
+                    && !(i > 0
+                        && (b[i - 1].is_alphanumeric()
+                            || matches!(b[i - 1], ')' | '}' | ']')))
+                {
+                    buf.push('_');
+                    i += 1;
+                    continue;
+                }
                 let (grp, j2) = tex_group(&b, i + 1);
                 if !buf.is_empty() {
                     out.push(Run { text: std::mem::take(&mut buf), scale: 1.0, dy: 0.0 });

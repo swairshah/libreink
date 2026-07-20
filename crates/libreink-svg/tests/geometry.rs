@@ -95,3 +95,34 @@ fn math_and_greek_render() {
     assert!(strokes.len() > 20, "math text produced too few strokes: {}", strokes.len());
     assert_sane(&strokes);
 }
+
+#[test]
+fn leading_underscore_is_literal_but_attached_subscript_still_works() {
+    let width_of = |svg: &str| {
+        let (strokes, _t, _n) = parse(svg, 1.0, PiFont::Serif).unwrap();
+        let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+        for s in &strokes {
+            for p in &s.pts {
+                lo = lo.min(p.x);
+                hi = hi.max(p.x);
+            }
+        }
+        hi - lo
+    };
+    // a code identifier: `_prev` must render the underscore literally, i.e.
+    // the same geometry as the explicitly escaped `\_prev`
+    let bare = width_of(r#"<svg><text x="100" y="400" font-size="36">_prev: closure</text></svg>"#);
+    let escaped =
+        width_of(r#"<svg><text x="100" y="400" font-size="36">\_prev: closure</text></svg>"#);
+    assert!(
+        (bare - escaped).abs() < 1.0,
+        "bare leading underscore should render literally (bare {bare} vs escaped {escaped})"
+    );
+    // ...while a real subscript (attached to an identifier) still shrinks
+    let sub = width_of(r#"<svg><text x="100" y="400" font-size="36">x_0</text></svg>"#);
+    let lit = width_of(r#"<svg><text x="100" y="400" font-size="36">x\_0</text></svg>"#);
+    assert!(
+        sub < lit - 1.0,
+        "x_0 must subscript (narrower than literal x_0: {sub} vs {lit})"
+    );
+}
