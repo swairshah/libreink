@@ -11,9 +11,11 @@
 //! Ranges are still read from EVIOCGABS and the flips are overridable with
 //! {APP}_TOUCH_FLIP=none|x|y|xy in case another panel revision differs.
 //!
-//! Only the FIRST finger down drives scroll/taps; extra fingers are counted
-//! but ignored — except five at once, the takeover quit gesture (from the
-//! riddle app; with xochitl stopped there's no other way out).
+//! Only the FIRST finger down drives scroll/taps; extra fingers don't move
+//! the reported point, but every event carries how many fingers are on the
+//! glass (`fingers`) so apps can tell a two-finger swipe from a one-finger
+//! one. Five at once latches the takeover quit gesture (from the riddle
+//! app; with xochitl stopped there's no other way out).
 
 use crate::pen::{RawInputEvent, EVIOCGRAB};
 use libreink_core::app::AppId;
@@ -50,6 +52,9 @@ pub struct TouchEvent {
     pub phase: Phase,
     pub x: i32,
     pub y: i32,
+    /// Fingers on the glass as of this frame (a Release reports those
+    /// still down after the primary lifted, so 0 = all fingers up).
+    pub fingers: u8,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -66,6 +71,7 @@ pub struct TouchDevice {
     /// The slot whose finger drives scroll/taps, and its last emitted spot.
     primary: Option<usize>,
     last_emit: (i32, i32),
+    last_fingers: u8,
     max_x: i32,
     max_y: i32,
     flip_x: bool,
@@ -109,6 +115,7 @@ impl TouchDevice {
                 cur: 0,
                 primary: None,
                 last_emit: (0, 0),
+                last_fingers: 0,
                 max_x,
                 max_y,
                 flip_x,
@@ -171,28 +178,30 @@ impl TouchDevice {
 
     /// One SYN_REPORT: reconcile the primary finger against slot state.
     fn end_frame(&mut self, out: &mut Vec<TouchEvent>) {
+        let fingers = self.slots.iter().filter(|s| s.active).count() as u8;
         match self.primary {
             None => {
                 if let Some(i) = self.slots.iter().position(|s| s.active) {
                     self.primary = Some(i);
                     let (x, y) = self.to_screen(self.slots[i]);
                     self.last_emit = (x, y);
-                    out.push(TouchEvent { phase: Phase::Press, x, y });
+                    out.push(TouchEvent { phase: Phase::Press, x, y, fingers });
                 }
             }
             Some(i) if !self.slots[i].active => {
                 self.primary = None; /* a remaining finger may claim next frame */
                 let (x, y) = self.last_emit;
-                out.push(TouchEvent { phase: Phase::Release, x, y });
+                out.push(TouchEvent { phase: Phase::Release, x, y, fingers });
             }
             Some(i) => {
                 let (x, y) = self.to_screen(self.slots[i]);
-                if (x, y) != self.last_emit {
+                if (x, y) != self.last_emit || fingers != self.last_fingers {
                     self.last_emit = (x, y);
-                    out.push(TouchEvent { phase: Phase::Move, x, y });
+                    out.push(TouchEvent { phase: Phase::Move, x, y, fingers });
                 }
             }
         }
+        self.last_fingers = fingers;
     }
 }
 
