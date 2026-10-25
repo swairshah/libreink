@@ -51,11 +51,19 @@ pub fn text_run_bbox(t: &TextRun) -> Option<Rect> {
     })
 }
 
-/// Which layer a stroke lives in: the user's ink or an AI patch.
+/// Which layer a stroke lives in: the user's ink, an AI patch, or the
+/// highlighter layer.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Owner {
     User,
     Patch(u64),
+    Highlight,
+}
+
+/// A stroke's painted extent given its layer (a highlight's chisel nib is
+/// wider than a disc).
+fn owned_bbox(owner: Owner, s: &Stroke) -> Option<Rect> {
+    if owner == Owner::Highlight { highlight_bbox(s) } else { stroke_bbox(s) }
 }
 
 /// A stroke lifted out of the page (erase / cut), remembering its home so
@@ -376,7 +384,7 @@ impl Page {
         let mut out = Vec::new();
         let mut gone: Option<Rect> = None;
         let mut take = |owner: Owner, s: Stroke, gone: &mut Option<Rect>| {
-            if let Some(b) = stroke_bbox(&s) {
+            if let Some(b) = owned_bbox(owner, &s) {
                 *gone = Some(gone.map_or(b, |g| g.union(b)));
             }
             out.push(OwnedStroke { owner, stroke: s });
@@ -391,6 +399,15 @@ impl Page {
             }
         }
         self.strokes = kept;
+        let mut kept = Vec::with_capacity(self.highlights.len());
+        for s in self.highlights.drain(..) {
+            if wanted(Owner::Highlight, s.id) {
+                take(Owner::Highlight, s, &mut gone);
+            } else {
+                kept.push(s);
+            }
+        }
+        self.highlights = kept;
         for p in &mut self.patches {
             let pid = p.id;
             let mut kept = Vec::with_capacity(p.strokes.len());
@@ -417,12 +434,13 @@ impl Page {
     pub fn insert_owned(&mut self, strokes: Vec<OwnedStroke>) -> Option<Rect> {
         let mut dirty: Option<Rect> = None;
         for os in strokes {
-            if let Some(b) = stroke_bbox(&os.stroke) {
+            if let Some(b) = owned_bbox(os.owner, &os.stroke) {
                 dirty = Some(dirty.map_or(b, |d| d.union(b)));
             }
             self.next_stroke = self.next_stroke.max(os.stroke.id + 1);
             match os.owner {
                 Owner::User => self.strokes.push(os.stroke),
+                Owner::Highlight => self.highlights.push(os.stroke),
                 Owner::Patch(pid) => {
                     self.next_patch = self.next_patch.max(pid + 1);
                     match self.patches.iter_mut().find(|p| p.id == pid) {
@@ -445,19 +463,24 @@ impl Page {
         let wanted = |owner: Owner, id: u64| refs.iter().any(|&(o, i)| o == owner && i == id);
         let mut dirty: Option<Rect> = None;
         let shift = |s: &mut Stroke, dirty: &mut Option<Rect>| {
-            if let Some(b) = stroke_bbox(s) {
+            if let Some(b) = highlight_bbox(s) {
                 *dirty = Some(dirty.map_or(b, |d| d.union(b)));
             }
             for p in &mut s.pts {
                 p.x += dx;
                 p.y += dy;
             }
-            if let Some(b) = stroke_bbox(s) {
+            if let Some(b) = highlight_bbox(s) {
                 *dirty = Some(dirty.map_or(b, |d| d.union(b)));
             }
         };
         for s in &mut self.strokes {
             if wanted(Owner::User, s.id) {
+                shift(s, &mut dirty);
+            }
+        }
+        for s in &mut self.highlights {
+            if wanted(Owner::Highlight, s.id) {
                 shift(s, &mut dirty);
             }
         }
@@ -538,7 +561,7 @@ impl Page {
         let mut gone: Option<Rect> = None;
         let mut lifted: Vec<OwnedStroke> = Vec::new();
         let take = |owner: Owner, s: Stroke, gone: &mut Option<Rect>, lifted: &mut Vec<OwnedStroke>| {
-            if let Some(b) = stroke_bbox(&s) {
+            if let Some(b) = owned_bbox(owner, &s) {
                 *gone = Some(gone.map_or(b, |g| g.union(b)));
             }
             lifted.push(OwnedStroke { owner, stroke: s });
@@ -552,6 +575,23 @@ impl Page {
             }
         }
         self.strokes = kept;
+        /* a highlight goes whole when the rubber touches its band */
+        let hl_hit = |s: &Stroke| {
+            if s.pts.len() == 1 {
+                hl_seg_dist(s.pts[0], s.pts[0], x, y) <= r
+            } else {
+                s.pts.windows(2).any(|w| hl_seg_dist(w[0], w[1], x, y) <= r)
+            }
+        };
+        let mut kept = Vec::with_capacity(self.highlights.len());
+        for s in self.highlights.drain(..) {
+            if hl_hit(&s) {
+                take(Owner::Highlight, s, &mut gone, &mut lifted);
+            } else {
+                kept.push(s);
+            }
+        }
+        self.highlights = kept;
         for p in &mut self.patches {
             let pid = p.id;
             let mut kept = Vec::with_capacity(p.strokes.len());
@@ -584,8 +624,14 @@ impl Page {
         y: f32,
         r: f32,
     ) -> Option<(Rect, Vec<OwnedStroke>, Vec<(Owner, u64)>)> {
-        let inside = |p: &Pt| {
+        let inside = |p: &Pt, owner: Owner| {
             let (dx, dy) = (p.x - x, p.y - y);
+            if owner == Owner::Highlight {
+                /* the rubber disc overlaps this point's chisel nib */
+                let ox = (dx.abs() - HL_HALF_W).max(0.0);
+                let oy = (dy.abs() - p.r).max(0.0);
+                return ox * ox + oy * oy <= r * r;
+            }
             let rr = r + p.r;
             dx * dx + dy * dy <= rr * rr
         };
@@ -597,16 +643,16 @@ impl Page {
             let mut split_list = |list: &mut Vec<Stroke>, owner: Owner| {
                 let mut out: Vec<Stroke> = Vec::with_capacity(list.len());
                 for s in list.drain(..) {
-                    if !s.pts.iter().any(inside) {
+                    if !s.pts.iter().any(|p| inside(p, owner)) {
                         out.push(s);
                         continue;
                     }
-                    if let Some(b) = stroke_bbox(&s) {
+                    if let Some(b) = owned_bbox(owner, &s) {
                         dirty = Some(dirty.map_or(b, |d| d.union(b)));
                     }
                     let mut run: Vec<Pt> = Vec::new();
                     for p in &s.pts {
-                        if inside(p) {
+                        if inside(p, owner) {
                             if !run.is_empty() {
                                 let id = next;
                                 next += 1;
@@ -628,6 +674,7 @@ impl Page {
                 *list = out;
             };
             split_list(&mut self.strokes, Owner::User);
+            split_list(&mut self.highlights, Owner::Highlight);
             let mut patches = std::mem::take(&mut self.patches);
             for p in &mut patches {
                 split_list(&mut p.strokes, Owner::Patch(p.id));
@@ -1033,5 +1080,35 @@ mod tests {
         assert_eq!(lum_of_565(px[(300 * SCREEN_W + 120) as usize]), lum_of_565(gray_to_565(HL_SHADE)));
         assert_eq!(px[(330 * SCREEN_W + 120) as usize], 0xFFFF, "outside the nib untouched");
         std::mem::forget(fb); /* heap-backed: must not munmap */
+    }
+
+    /// The rubber reaches highlights: object erase lifts the whole mark
+    /// (undo puts it back in the highlight layer), pixel erase splits it.
+    #[test]
+    fn eraser_takes_highlights() {
+        let band = |page: &mut Page| {
+            let pts = (0..20).map(|i| Pt { x: 100.0 + i as f32 * 10.0, y: 300.0, r: HL_HALF_H }).collect();
+            page.push_highlight(Stroke { id: 0, gray: HL_SHADE, pts })
+        };
+        let mut page = Page::default();
+        let hid = band(&mut page);
+        assert!(page.erase_at(150.0, 340.0, 8.0).is_none(), "clear of the band");
+        let (_, lifted) = page.erase_at(150.0, 312.0, 8.0).expect("rubber on the band");
+        assert_eq!((lifted[0].owner, lifted[0].stroke.id), (Owner::Highlight, hid));
+        assert!(page.highlights.is_empty());
+        page.insert_owned(lifted);
+        assert_eq!(page.highlights.len(), 1, "undo restores into the layer");
+
+        let (_, removed, added) = page.split_at(195.0, 300.0, 8.0).expect("pixel rubber");
+        assert_eq!(removed[0].owner, Owner::Highlight);
+        assert_eq!(added.len(), 2, "split into left and right fragments");
+        assert!(added.iter().all(|&(o, _)| o == Owner::Highlight));
+        assert_eq!(page.highlights.len(), 2);
+        assert!(page.strokes.is_empty());
+
+        let refs: Vec<_> = page.highlights.iter().map(|s| (Owner::Highlight, s.id)).collect();
+        let (gone, dirty) = page.remove_strokes_by_ids(&refs);
+        assert_eq!(gone.len(), 2);
+        assert!(dirty.is_some() && page.highlights.is_empty());
     }
 }
