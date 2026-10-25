@@ -1,6 +1,8 @@
 //! The page model: vector ink as the source of truth.
 //!
-//! A page holds two layers:
+//! A page holds three layers:
+//!   - `highlights`: highlighter marks, painted UNDER everything as a light
+//!     gray wash (darkest-wins, so the print and ink on top stay legible);
 //!   - `strokes`: the user's pen strokes, captured live from the digitizer;
 //!   - `patches`: the AI's contributions, each an id'd set of strokes so a
 //!     patch can be erased (by pi or by the user's rubber) as a unit.
@@ -102,6 +104,102 @@ pub fn patch_bbox(p: &Patch) -> Option<Rect> {
 
 /* ---- stamping ------------------------------------------------------------ */
 
+/// The highlighter's on-screen shade: light enough that black print and
+/// antialiased glyph edges under it still read, dark enough to show on
+/// e-ink's 16 levels.
+pub const HL_SHADE: u8 = 0xB4;
+/// The highlighter is a chisel marker: a `2*HL_HALF_W` wide, `2*r` tall
+/// nib, so a sideways sweep lays a flat band one text line tall.
+pub const HL_HALF_W: f32 = 3.0;
+/// Default nib half-height (Pt.r of a highlight point).
+pub const HL_HALF_H: f32 = 17.0;
+
+/// Darken a rect to at most HL_SHADE (never lightens), honoring the clip.
+fn hl_rect(fb: &mut Framebuffer, x0: i32, y0: i32, x1: i32, y1: i32) {
+    let (cy0, cy1) = fb.clip();
+    let c = gray_to_565(HL_SHADE);
+    let px = fb.pixels();
+    for y in y0.max(cy0).max(0)..=y1.min(cy1 - 1).min(SCREEN_H - 1) {
+        for x in x0.max(0)..=x1.min(SCREEN_W - 1) {
+            let idx = (y * SCREEN_W + x) as usize;
+            if HL_SHADE < lum_of_565(px[idx]) {
+                px[idx] = c;
+            }
+        }
+    }
+}
+
+/// Sweep the chisel nib from `a` to `b` (live drawing and re-renders).
+pub fn stamp_highlight_segment(fb: &mut Framebuffer, a: Pt, b: Pt) {
+    let steps = (b.x - a.x).abs().max((b.y - a.y).abs()).ceil().max(1.0) as i32;
+    for i in 0..=steps {
+        let t = i as f32 / steps as f32;
+        let (x, y) = (a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+        let r = a.r + (b.r - a.r) * t;
+        hl_rect(
+            fb,
+            (x - HL_HALF_W).round() as i32,
+            (y - r).round() as i32,
+            (x + HL_HALF_W).round() as i32,
+            (y + r).round() as i32,
+        );
+    }
+}
+
+/// The LIVE nib while the marker moves: the wash as an ordered dither of
+/// black dots, so it shows instantly on the binary DU waveform (a true
+/// gray only resolves on a 16-level pass). Re-render the finished mark
+/// from the model to replace the dots with the real shade.
+pub fn stamp_highlight_live_segment(fb: &mut Framebuffer, a: Pt, b: Pt) {
+    const BAYER: [[u8; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+    let level = ((255 - HL_SHADE as u32) * 16 / 255) as u8; /* dots per 16 */
+    let (cy0, cy1) = fb.clip();
+    let steps = (b.x - a.x).abs().max((b.y - a.y).abs()).ceil().max(1.0) as i32;
+    let px = fb.pixels();
+    for i in 0..=steps {
+        let t = i as f32 / steps as f32;
+        let (x, y) = (a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+        let r = a.r + (b.r - a.r) * t;
+        let (x0, x1) = ((x - HL_HALF_W).round() as i32, (x + HL_HALF_W).round() as i32);
+        let (y0, y1) = ((y - r).round() as i32, (y + r).round() as i32);
+        for yy in y0.max(cy0).max(0)..=y1.min(cy1 - 1).min(SCREEN_H - 1) {
+            for xx in x0.max(0)..=x1.min(SCREEN_W - 1) {
+                if BAYER[(yy & 3) as usize][(xx & 3) as usize] < level {
+                    px[(yy * SCREEN_W + xx) as usize] = 0;
+                }
+            }
+        }
+    }
+}
+
+fn stamp_highlight(fb: &mut Framebuffer, s: &Stroke) {
+    if s.pts.len() == 1 {
+        stamp_highlight_segment(fb, s.pts[0], s.pts[0]);
+    }
+    for w in s.pts.windows(2) {
+        stamp_highlight_segment(fb, w[0], w[1]);
+    }
+}
+
+/// Bounding box of a highlight (the chisel nib is wider than a disc's r
+/// horizontally only by HL_HALF_W, so pad stroke_bbox by that).
+pub fn highlight_bbox(s: &Stroke) -> Option<Rect> {
+    stroke_bbox(s).map(|b| b.pad(HL_HALF_W.ceil() as i32))
+}
+
+/// Distance from (x, y) to the nib's swept rectangle along segment a-b,
+/// 0 when inside.
+fn hl_seg_dist(a: Pt, b: Pt, x: f32, y: f32) -> f32 {
+    let (dx, dy) = (b.x - a.x, b.y - a.y);
+    let l2 = dx * dx + dy * dy;
+    let t = if l2 > 0.0 { (((x - a.x) * dx + (y - a.y) * dy) / l2).clamp(0.0, 1.0) } else { 0.0 };
+    let (cx, cy) = (a.x + dx * t, a.y + dy * t);
+    let r = a.r + (b.r - a.r) * t;
+    let ox = ((x - cx).abs() - HL_HALF_W).max(0.0);
+    let oy = ((y - cy).abs() - r).max(0.0);
+    (ox * ox + oy * oy).sqrt()
+}
+
 fn gray_to_565(g: u8) -> u16 {
     let g = g as u16;
     ((g >> 3) << 11) | ((g >> 2) << 5) | (g >> 3)
@@ -171,6 +269,8 @@ fn stamp_stroke(fb: &mut Framebuffer, s: &Stroke) {
 
 #[derive(Default)]
 pub struct Page {
+    /// Highlighter marks (Pt.r = nib half-height), under all ink.
+    pub highlights: Vec<Stroke>,
     pub strokes: Vec<Stroke>,
     pub patches: Vec<Patch>,
     pub next_patch: u64,
@@ -180,7 +280,46 @@ pub struct Page {
 
 impl Page {
     pub fn is_empty(&self) -> bool {
-        self.strokes.is_empty() && self.patches.is_empty()
+        self.strokes.is_empty() && self.patches.is_empty() && self.highlights.is_empty()
+    }
+
+    /// Land a finished highlight; returns its id (shared id space with
+    /// strokes, so refs never collide).
+    pub fn push_highlight(&mut self, mut s: Stroke) -> u64 {
+        let id = self.alloc_id();
+        s.id = id;
+        self.highlights.push(s);
+        self.dirty = true;
+        id
+    }
+
+    /// Put a highlight back under its ORIGINAL id (undo/redo).
+    pub fn insert_highlight(&mut self, s: Stroke) -> Option<Rect> {
+        self.next_stroke = self.next_stroke.max(s.id + 1);
+        let b = highlight_bbox(&s);
+        self.highlights.push(s);
+        self.dirty = true;
+        b
+    }
+
+    pub fn remove_highlight(&mut self, id: u64) -> Option<(Stroke, Rect)> {
+        let i = self.highlights.iter().position(|s| s.id == id)?;
+        let s = self.highlights.remove(i);
+        self.dirty = true;
+        let b = highlight_bbox(&s)?;
+        Some((s, b))
+    }
+
+    /// The topmost highlight within `slop` px of (x, y).
+    pub fn highlight_at(&self, x: f32, y: f32, slop: f32) -> Option<u64> {
+        self.highlights.iter().rev().find_map(|s| {
+            let hit = if s.pts.len() == 1 {
+                hl_seg_dist(s.pts[0], s.pts[0], x, y) <= slop
+            } else {
+                s.pts.windows(2).any(|w| hl_seg_dist(w[0], w[1], x, y) <= slop)
+            };
+            hit.then_some(s.id)
+        })
     }
 
     fn alloc_id(&mut self) -> u64 {
@@ -564,6 +703,13 @@ impl Page {
                 b.x1 >= r.x0 && b.x0 <= r.x1 && b.y1 >= r.y0 && b.y0 <= r.y1
             })
         };
+        for s in self.highlights.iter().filter(|s| {
+            highlight_bbox(s).is_some_and(|b| {
+                b.x1 >= r.x0 && b.x0 <= r.x1 && b.y1 >= r.y0 && b.y0 <= r.y1
+            })
+        }) {
+            stamp_highlight(fb, s);
+        }
         for s in self.strokes.iter().filter(|s| touches(s)) {
             stamp_stroke(fb, s);
         }
@@ -592,6 +738,26 @@ impl Page {
     pub fn snapshot_into(&self, buf: &mut [u8], div: i32) {
         let (w, h) = (SCREEN_W / div, SCREEN_H / div);
         let k = 1.0 / div as f32;
+        /* highlights first: a light wash pi can see, under the ink */
+        for s in &self.highlights {
+            let Some(b) = highlight_bbox(s) else { continue };
+            let (x0, y0) = ((b.x0 as f32 * k) as i32, (b.y0 as f32 * k) as i32);
+            let (x1, y1) = ((b.x1 as f32 * k) as i32, (b.y1 as f32 * k) as i32);
+            for py in y0.max(0)..=y1.min(h - 1) {
+                for px in x0.max(0)..=x1.min(w - 1) {
+                    let (fx, fy) = (px as f32 / k, py as f32 / k);
+                    let inside = if s.pts.len() == 1 {
+                        hl_seg_dist(s.pts[0], s.pts[0], fx, fy) <= 0.0
+                    } else {
+                        s.pts.windows(2).any(|wnd| hl_seg_dist(wnd[0], wnd[1], fx, fy) <= 0.0)
+                    };
+                    let idx = (py * w + px) as usize;
+                    if inside && HL_SHADE < buf[idx] {
+                        buf[idx] = HL_SHADE;
+                    }
+                }
+            }
+        }
         let mut plot = |x: f32, y: f32, r: f32, g: u8| {
             let (cx, cy) = ((x * k).round() as i32, (y * k).round() as i32);
             let ri = (r * k).round().max(1.0) as i32;
@@ -705,6 +871,7 @@ impl Page {
             "next_patch": self.next_patch,
             "next_stroke": self.next_stroke,
             "strokes": self.strokes.iter().map(Self::stroke_to_json).collect::<Vec<_>>(),
+            "highlights": self.highlights.iter().map(Self::stroke_to_json).collect::<Vec<_>>(),
             "patches": self.patches.iter().map(|p| json!({
                 "id": p.id,
                 "strokes": p.strokes.iter().map(Self::stroke_to_json).collect::<Vec<_>>(),
@@ -739,7 +906,11 @@ impl Page {
                 })
             })
             .collect();
+        let highlights: Vec<Stroke> = v["highlights"]
+            .as_array()
+            .map_or_else(Vec::new, |a| a.iter().filter_map(Self::stroke_from_json).collect());
         let mut page = Page {
+            highlights,
             strokes,
             patches,
             next_patch: v["next_patch"].as_u64().unwrap_or(0),
@@ -750,6 +921,7 @@ impl Page {
         let max_id = page
             .strokes
             .iter()
+            .chain(page.highlights.iter())
             .chain(page.patches.iter().flat_map(|p| p.strokes.iter()))
             .map(|s| s.id)
             .max()
@@ -758,6 +930,7 @@ impl Page {
         for s in page
             .strokes
             .iter_mut()
+            .chain(page.highlights.iter_mut())
             .chain(page.patches.iter_mut().flat_map(|p| p.strokes.iter_mut()))
         {
             if s.id == 0 {
@@ -816,5 +989,49 @@ mod tests {
         /* rub the whole patch away point by point: strokes go, patch goes */
         while page.split_at(45.0, 50.0, 200.0).is_some() {}
         assert!(page.patches.is_empty(), "stroke-only patch prunes when emptied");
+    }
+
+    /// Highlights: own id space slot, hit-test along the band, survive a
+    /// save/load round trip, and leave black print black.
+    #[test]
+    fn highlights_persist_and_hit() {
+        let mut page = Page::default();
+        let pts: Vec<Pt> = (0..10).map(|i| Pt { x: 100.0 + i as f32 * 20.0, y: 300.0, r: HL_HALF_H }).collect();
+        let sid = page.push_stroke(Stroke { id: 0, gray: USER_GRAY, pts: line(50.0) });
+        let hid = page.push_highlight(Stroke { id: 0, gray: HL_SHADE, pts });
+        assert_ne!(sid, hid);
+        assert_eq!(page.highlight_at(150.0, 310.0, 0.0), Some(hid), "inside the band");
+        assert_eq!(page.highlight_at(150.0, 322.0, 0.0), None, "below the band");
+        assert_eq!(page.highlight_at(150.0, 322.0, 8.0), Some(hid), "within slop");
+
+        let path = std::env::temp_dir().join(format!("hl-{}.json", std::process::id()));
+        let path = path.to_str().unwrap();
+        page.save(path).unwrap();
+        let back = Page::load(path).unwrap();
+        let _ = std::fs::remove_file(path);
+        assert_eq!(back.highlights.len(), 1);
+        assert_eq!(back.highlights[0].id, hid);
+        assert!(back.next_stroke > hid);
+
+        let (s, b) = page.remove_highlight(hid).unwrap();
+        assert!(b.x0 <= 97 && b.x1 >= 283 && page.highlights.is_empty());
+        page.insert_highlight(s);
+        assert_eq!(page.highlight_at(150.0, 300.0, 0.0), Some(hid));
+    }
+
+    /// The wash darkens white to HL_SHADE but never lightens black.
+    #[test]
+    fn highlight_is_darkest_wins() {
+        let mut buf = vec![0xFFFFu16; (SCREEN_W * SCREEN_H) as usize];
+        let mut fb = Framebuffer::from_raw(buf.as_mut_ptr(), buf.len());
+        fb.pixels()[(300 * SCREEN_W + 150) as usize] = 0; /* a black print pixel */
+        let a = Pt { x: 100.0, y: 300.0, r: HL_HALF_H };
+        let b = Pt { x: 200.0, y: 300.0, r: HL_HALF_H };
+        stamp_highlight_segment(&mut fb, a, b);
+        let px = fb.pixels();
+        assert_eq!(px[(300 * SCREEN_W + 150) as usize], 0, "black stays black");
+        assert_eq!(lum_of_565(px[(300 * SCREEN_W + 120) as usize]), lum_of_565(gray_to_565(HL_SHADE)));
+        assert_eq!(px[(330 * SCREEN_W + 120) as usize], 0xFFFF, "outside the nib untouched");
+        std::mem::forget(fb); /* heap-backed: must not munmap */
     }
 }

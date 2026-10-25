@@ -97,6 +97,8 @@ pub enum Tool {
     Pen,
     Eraser,
     Lasso,
+    /// A chisel marker laying a light gray wash under the ink.
+    Highlighter,
 }
 
 impl Tool {
@@ -105,12 +107,14 @@ impl Tool {
             Tool::Pen => "pen",
             Tool::Eraser => "eraser",
             Tool::Lasso => "lasso",
+            Tool::Highlighter => "highlighter",
         }
     }
     pub fn from_key(s: &str) -> Tool {
         match s {
             "eraser" => Tool::Eraser,
             "lasso" => Tool::Lasso,
+            "highlighter" => Tool::Highlighter,
             _ => Tool::Pen,
         }
     }
@@ -343,6 +347,7 @@ fn look(f: Feature, st: &State) -> (Glyph, &'static str, bool, bool) {
                 Tool::Pen => (Icon::Pen, "PEN"),
                 Tool::Eraser => (st.eraser.icon(), st.eraser.label()),
                 Tool::Lasso => (Icon::Lasso, "SELECT"),
+                Tool::Highlighter => (Icon::Highlighter, "MARKER"),
             };
             (i(icon), label, st.tool == t, true)
         }
@@ -400,6 +405,8 @@ pub enum Icon {
     PageAdd,
     /// A house outline.
     Home,
+    /// A chisel-tip marker over a wash band.
+    Highlighter,
 }
 
 fn ring(fb: &mut Framebuffer, cx: i32, cy: i32, r: i32, t: i32, c: u16) {
@@ -585,6 +592,13 @@ fn draw_icon(fb: &mut Framebuffer, icon: Icon, cx: i32, cy: i32, c: u16) {
             fb.stroke_segment(x0, y1, x0, y0, 1, c);
             fb.stroke_segment(cx - 7, cy + 1, cx + 7, cy + 1, 1, c);
             fb.stroke_segment(cx, cy - 6, cx, cy + 8, 1, c);
+        }
+        Icon::Highlighter => {
+            /* the wash band it lays down */
+            fb.fill_rect(cx - 16, cy + 9, 32, 8, c);
+            /* the barrel at 45deg, chisel tip touching the band */
+            fb.stroke_segment(cx - 6, cy + 5, cx + 10, cy - 11, 4, c);
+            fb.stroke_segment(cx + 10, cy - 11, cx + 15, cy - 16, 2, c);
         }
         Icon::Home => {
             /* roof */
