@@ -6,44 +6,78 @@
 //! This is a decoder for OUR OWN files, not the open web: anything outside
 //! the supported subset is a clean Err, never a panic.
 
-/* ---- inflate (RFC 1951), the classic "puff" shape ------------------------ */
+/* ---- inflate (RFC 1951) ---------------------------------------------------
+ * A 64-bit bit buffer plus a FAST_BITS lookup table per Huffman code: one
+ * table probe decodes almost every symbol (codes longer than FAST_BITS fall
+ * back to the canonical bit-by-bit walk). A full-screen book page is ~2.6 MB
+ * of inflated rows, so this loop is the page-turn latency on the tablet. */
 
 struct BitReader<'a> {
     data: &'a [u8],
-    pos: usize,  /* next byte */
-    bit: u32,    /* bits consumed of data[pos] */
+    pos: usize, /* next byte to load (may run past the end: zero padding) */
+    buf: u64,   /* LSB-first pending bits */
+    cnt: u32,   /* valid bits in buf */
 }
 
 impl<'a> BitReader<'a> {
     fn new(data: &'a [u8]) -> Self {
-        BitReader { data, pos: 0, bit: 0 }
+        BitReader { data, pos: 0, buf: 0, cnt: 0 }
     }
 
-    fn bits(&mut self, n: u32) -> Result<u32, String> {
-        let mut v = 0u32;
-        for i in 0..n {
-            let byte = *self.data.get(self.pos).ok_or("deflate: out of input")?;
-            v |= (((byte >> self.bit) & 1) as u32) << i;
-            self.bit += 1;
-            if self.bit == 8 {
-                self.bit = 0;
-                self.pos += 1;
-            }
+    #[inline(always)]
+    fn refill(&mut self) {
+        while self.cnt <= 56 {
+            let b = self.data.get(self.pos).copied().unwrap_or(0);
+            self.buf |= (b as u64) << self.cnt;
+            self.pos += 1;
+            self.cnt += 8;
         }
+    }
+
+    #[inline(always)]
+    fn consume(&mut self, n: u32) -> Result<(), String> {
+        self.buf >>= n;
+        self.cnt -= n;
+        /* consumed bits = loaded bits - pending bits; past the real input
+         * means we decoded zero padding */
+        if self.pos * 8 - self.cnt as usize > self.data.len() * 8 {
+            return Err("deflate: out of input".into());
+        }
+        Ok(())
+    }
+
+    #[inline(always)]
+    fn bits(&mut self, n: u32) -> Result<u32, String> {
+        if n == 0 {
+            return Ok(0);
+        }
+        self.refill();
+        let v = (self.buf & ((1u64 << n) - 1)) as u32;
+        self.consume(n)?;
         Ok(v)
     }
 
-    fn align_byte(&mut self) {
-        if self.bit != 0 {
-            self.bit = 0;
-            self.pos += 1;
-        }
+    /// Drop to the next byte boundary and hand back the byte offset of the
+    /// first unread byte (the buffer is emptied so raw reads can follow).
+    fn align_byte(&mut self) -> usize {
+        let drop = self.cnt % 8;
+        self.buf >>= drop;
+        self.cnt -= drop;
+        let at = self.pos - (self.cnt / 8) as usize;
+        self.buf = 0;
+        self.cnt = 0;
+        self.pos = at;
+        at
     }
 }
 
-/// Canonical Huffman decoder: count of codes per length + symbols in
-/// (length, symbol) order.
+const FAST_BITS: u32 = 10;
+const FAST_MASK: u64 = (1 << FAST_BITS) - 1;
+
+/// Canonical Huffman decoder: a direct table for short codes + counts and
+/// (length, symbol)-ordered symbols for the slow walk.
 struct Huff {
+    fast: Vec<u32>, /* symbol << 4 | length; length 0 = take the slow path */
     counts: [u16; 16],
     symbols: Vec<u16>,
 }
@@ -74,10 +108,43 @@ impl Huff {
                 offs[l as usize] += 1;
             }
         }
-        Ok(Huff { counts, symbols })
+        /* canonical codes (MSB-first), stored bit-reversed in the table */
+        let mut next = [0u32; 16];
+        let mut code = 0u32;
+        for l in 1..16 {
+            code = (code + counts[l - 1] as u32) << 1;
+            next[l] = code;
+        }
+        let mut fast = vec![0u32; 1 << FAST_BITS];
+        for (sym, &l) in lengths.iter().enumerate() {
+            let l = l as u32;
+            if l == 0 {
+                continue;
+            }
+            let c = next[l as usize];
+            next[l as usize] += 1;
+            if l <= FAST_BITS {
+                let rev = c.reverse_bits() >> (32 - l);
+                let entry = (sym as u32) << 4 | l;
+                let mut i = rev as usize;
+                while i < fast.len() {
+                    fast[i] = entry;
+                    i += 1 << l;
+                }
+            }
+        }
+        Ok(Huff { fast, counts, symbols })
     }
 
+    #[inline(always)]
     fn decode(&self, br: &mut BitReader) -> Result<u16, String> {
+        br.refill();
+        let e = self.fast[(br.buf & FAST_MASK) as usize];
+        if e & 15 != 0 {
+            br.consume(e & 15)?;
+            return Ok((e >> 4) as u16);
+        }
+        /* long (or invalid) code: the canonical walk, one bit at a time */
         let (mut code, mut first, mut index) = (0i32, 0i32, 0i32);
         for len in 1..16 {
             code |= br.bits(1)? as i32;
@@ -132,9 +199,16 @@ fn inflate_block(
                     return Err("deflate: distance past start".into());
                 }
                 let start = out.len() - d;
-                for k in 0..len {
-                    let b = out[start + k];
-                    out.push(b);
+                if d >= len {
+                    out.extend_from_within(start..start + len);
+                } else if d == 1 {
+                    let b = out[start];
+                    out.resize(out.len() + len, b); /* a run (white margins) */
+                } else {
+                    for k in 0..len {
+                        let b = out[start + k];
+                        out.push(b);
+                    }
                 }
             }
             _ => return Err("deflate: bad literal/length".into()),
@@ -151,17 +225,17 @@ pub fn inflate(data: &[u8], hint: usize) -> Result<Vec<u8>, String> {
         match br.bits(2)? {
             0 => {
                 /* stored */
-                br.align_byte();
-                if br.pos + 4 > data.len() {
+                let at = br.align_byte();
+                if at + 4 > data.len() {
                     return Err("deflate: truncated stored block".into());
                 }
-                let len = u16::from_le_bytes([data[br.pos], data[br.pos + 1]]) as usize;
-                br.pos += 4; /* LEN + NLEN */
-                if br.pos + len > data.len() {
+                let len = u16::from_le_bytes([data[at], data[at + 1]]) as usize;
+                let at = at + 4; /* LEN + NLEN */
+                if at + len > data.len() {
                     return Err("deflate: stored block past end".into());
                 }
-                out.extend_from_slice(&data[br.pos..br.pos + len]);
-                br.pos += len;
+                out.extend_from_slice(&data[at..at + len]);
+                br.pos = at + len;
             }
             1 => {
                 /* fixed codes */
@@ -314,32 +388,55 @@ pub fn decode_png_gray(data: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
         return Err(format!("png: wrong data size ({} for {w}x{h})", raw.len()));
     }
     let mut out = vec![0u8; stride * h as usize];
+    let zero = vec![0u8; stride];
     for y in 0..h as usize {
         let filt = raw[y * (stride + 1)];
         let row = &raw[y * (stride + 1) + 1..(y + 1) * (stride + 1)];
-        for x in 0..stride {
-            let a = if x > 0 { out[y * stride + x - 1] } else { 0 } as i32; /* left */
-            let b = if y > 0 { out[(y - 1) * stride + x] } else { 0 } as i32; /* up */
-            let c = if x > 0 && y > 0 { out[(y - 1) * stride + x - 1] } else { 0 } as i32;
-            let v = row[x] as i32;
-            out[y * stride + x] = match filt {
-                0 => v,
-                1 => v + a,
-                2 => v + b,
-                3 => v + (a + b) / 2,
-                4 => {
+        let (done, rest) = out.split_at_mut(y * stride);
+        let up: &[u8] = if y > 0 { &done[(y - 1) * stride..] } else { &zero };
+        let cur = &mut rest[..stride];
+        match filt {
+            0 => cur.copy_from_slice(row),
+            1 => {
+                let mut a = 0u8;
+                for (o, &v) in cur.iter_mut().zip(row) {
+                    a = v.wrapping_add(a);
+                    *o = a;
+                }
+            }
+            2 => {
+                for ((o, &v), &b) in cur.iter_mut().zip(row).zip(up) {
+                    *o = v.wrapping_add(b);
+                }
+            }
+            3 => {
+                let mut a = 0u16;
+                for ((o, &v), &b) in cur.iter_mut().zip(row).zip(up) {
+                    let p = v.wrapping_add(((a + b as u16) / 2) as u8);
+                    *o = p;
+                    a = p as u16;
+                }
+            }
+            4 => {
+                let (mut a, mut c) = (0i16, 0i16);
+                for ((o, &v), &b) in cur.iter_mut().zip(row).zip(up) {
+                    let b = b as i16;
                     let p = a + b - c;
                     let (pa, pb, pc) = ((p - a).abs(), (p - b).abs(), (p - c).abs());
-                    v + if pa <= pb && pa <= pc {
+                    let pr = if pa <= pb && pa <= pc {
                         a
                     } else if pb <= pc {
                         b
                     } else {
                         c
-                    }
+                    };
+                    let px = v.wrapping_add(pr as u8);
+                    *o = px;
+                    a = px as i16;
+                    c = b;
                 }
-                f => return Err(format!("png: bad filter {f}")),
-            } as u8;
+            }
+            f => return Err(format!("png: bad filter {f}")),
         }
     }
     Ok((w, h, out))
@@ -394,5 +491,38 @@ sys.stdout.buffer.write(struct.pack(">I", len(png)) + png + bytes(img))
         let (w, h, got) = decode_png_gray(png).expect("decode");
         assert_eq!((w, h), (211, 137));
         assert_eq!(got, want);
+    }
+
+    /// Raw inflate against Python's zlib: stored (level 0), fixed-code
+    /// (short inputs) and dynamic streams, runs and long-distance matches.
+    #[test]
+    fn inflate_matches_zlib() {
+        let script = r#"
+import sys, zlib, struct, random
+random.seed(11)
+cases = [b"", b"a", b"hello hello hello", bytes(70000),
+         bytes(random.getrandbits(8) for _ in range(5000)),
+         b"".join(bytes([i % 7]) * (i % 300) for i in range(2000))]
+out = bytearray()
+for data in cases:
+    for lvl in (0, 1, 6, 9):
+        z = zlib.compress(data, lvl)
+        out += struct.pack(">II", len(z), len(data)) + z + data
+sys.stdout.buffer.write(out)
+"#;
+        let out = Command::new("python3").arg("-c").arg(script).output().expect("python3");
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let mut b = &out.stdout[..];
+        let mut n = 0;
+        while !b.is_empty() {
+            let (zl, dl) = (be32(b) as usize, be32(&b[4..]) as usize);
+            let (z, rest) = b[8..].split_at(zl);
+            let (want, rest) = rest.split_at(dl);
+            assert_eq!(zlib_decompress(z, dl).expect("inflate"), want, "case {n}");
+            b = rest;
+            n += 1;
+        }
+        assert_eq!(n, 24);
+        assert!(zlib_decompress(&[0x78, 0x9c, 0xff, 0xff, 0, 0, 0, 0], 0).is_err());
     }
 }
